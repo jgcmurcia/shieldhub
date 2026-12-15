@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 — Diagnóstico de streaming físico
+- Selector de audio: automático (fallback sin audio), solo vídeo, AAC experimental.
+- Fallback tras 18 s sin playlist inicial con AAC; watchdog de 60 s y backoff de reconexión.
+- Prueba CI que requiere playlist antes de que termine el productor sintético a tiempo real.
+- No se modifica la seguridad ni se declara resuelto el streaming AAC físico.
+
 ## 0.2.3 — HTTPS en LAN
 - Acceso directo por IP LAN:8097 con TLS obligatorio y CA privada local; sin Tailscale/Funnel.
 - Filtro de entrada por interfaz/subred y DNAT, protección del puerto en INPUT; aislamiento de salida intacto.

@@ -44,3 +44,15 @@ class TestHub(unittest.TestCase):
     def test_pipeline_arguments(self):
         c=app.scrcpy_command(self.hub.device,'1080-60',Path('/tmp/a')); self.assertIn('--audio-codec=aac',c);self.assertIn('--max-fps=60',c)
         self.assertIn('copy',app.ffmpeg_command(Path('/tmp/a'),Path('/tmp/b')))
+
+    def test_audio_modes(self):
+        x='a'*32; y='b'*32
+        self.assertEqual(self.req('POST','/api/lease',{'client':x,'audio':'off'},self.headers)[0],200)
+        self.assertEqual(self.hub.audio_mode,'off')
+        self.assertIn('--no-audio',app.scrcpy_command(self.hub.device,'720',Path('/tmp/a'),False))
+        self.assertNotIn('--audio-codec=aac',app.scrcpy_command(self.hub.device,'720',Path('/tmp/a'),False))
+        self.assertEqual(self.req('POST','/api/lease',{'client':y,'audio':'aac'},self.headers)[0],409)
+        for value in ([], 'other', 3):
+            self.assertEqual(self.req('POST','/api/lease',{'client':x,'audio':value},self.headers)[0],400)
+        self.assertEqual(self.req('POST','/api/lease',{'client':x,'audio':'aac'},self.headers)[0],200)
+        self.assertEqual(self.hub.audio_mode,'aac')

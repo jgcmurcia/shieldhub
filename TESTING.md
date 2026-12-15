@@ -17,3 +17,6 @@ CI #5 confirmó Ubuntu 24.04/26.04: compilación, 11 pruebas Python, remux real 
 
 ## 0.2.3
 La ejecución #6 pasó build, ADB con clave de solo lectura y remux, pero el test de red falló por ConnectionRefusedError en el destino de prueba; se añade espera explícita a ambos servidores simulados. CI comprueba HTTPS con certificado confiable y acceso LAN al puerto publicado. Resultados pendientes. Prueba física pendiente.
+
+## 0.2.4
+Prueba física del usuario: H264 1280x720 válido, FIFO sin audio generó dos segmentos a los 10 s; FIFO con AAC LC 48 kHz estéreo no generó segmentos durante los primeros 15 s, solo uno al finalizar. Causa exacta de segmentación/intercalado sin confirmar (la pantalla puede haber cambiado menos durante la segunda prueba). Fallback y selector de modo no son una corrección definitiva de AAC. Se añade prueba sintética a tiempo real antes de EOF. Validación física y CI pendientes.

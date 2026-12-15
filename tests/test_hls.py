@@ -1,5 +1,5 @@
 """Synthetic audiovisual source; does not test scrcpy or physical Shield."""
-import shutil, os, subprocess as sp, tempfile, unittest
+import shutil, os, subprocess as sp, tempfile, unittest, time
 from pathlib import Path
 import app
 
@@ -19,3 +19,17 @@ class HLS(unittest.TestCase):
                 self.assertIn('h264',output);self.assertIn('aac',output)
             finally:
                 app.terminate(producer);app.terminate(consumer)
+
+    def test_segments_before_producer_exits(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d); fifo=folder/'stream.mkv'; os.mkfifo(fifo)
+            consumer=sp.Popen(app.ffmpeg_command(fifo,folder),stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+            producer=sp.Popen(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-re','-f','lavfi','-i','testsrc2=size=320x180:rate=25','-re','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','14','-c:v','libx264','-preset','ultrafast','-g','25','-c:a','aac','-f','matroska','-y',str(fifo)],stderr=sp.DEVNULL)
+            try:
+                deadline=time.monotonic()+12
+                while not (folder/'live.m3u8').exists() and time.monotonic()<deadline and producer.poll() is None: time.sleep(.2)
+                self.assertTrue((folder/'live.m3u8').exists(),'No HLS playlist while source was live')
+                self.assertIsNone(producer.poll(),'Source ended before live playlist was available')
+                self.assertIn('#EXTINF:',(folder/'live.m3u8').read_text())
+            finally:
+                app.terminate(producer); app.terminate(consumer)
