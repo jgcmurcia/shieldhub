@@ -8,8 +8,8 @@ Contenedor no root, sin capacidades, filesystem de solo lectura y RAM temporal. 
 
 ## Dependencias
 - scrcpy 4.1, Apache-2.0: SHA-256 cotejada con doc/linux.md del tag oficial v4.1; el build comprueba hash antes de extraer.
-- hls.js 1.6.19, Apache-2.0: distribución local desde npm, versión exacta; scripts de instalación desactivados. Sin CDN en runtime. Integridad npm según metadata del registro; falta lockfile independiente revisado.
-- Ubuntu 24.04 LTS (runtime), Debian trixie slim y Node 22 (solo build), Python stdlib, FFmpeg (LGPL/GPL según build), ADB (Apache-2.0): orígenes oficiales. Las tres bases Docker se fijan por digest; paquetes apt no fijados individualmente. Build no bit-reproducible aún. Sin auditoría CVE completa. Trivy Action fijada por SHA; checkout y upload-artifact usan etiquetas versionadas. El build actualiza los paquetes de la distribución disponibles; no oculta CVE sin parche.
+- hls.js 1.6.19, Apache-2.0: official GitHub release ZIP pinned by SHA-256, only browser bundle extracted; no npm execution or Node build stage. GHSA-pq9g-f2rr-m4hw identifies two specific 1.7.0-alpha canary versions, not 1.6.19. OSV exact-version query blocks build on any reported advisory or query failure. This does not guarantee absence of unknown malware.
+- Ubuntu 24.04 LTS (runtime), Debian trixie slim (fetch), Python stdlib, FFmpeg and ADB from signed distribution repositories. Both Docker bases pinned by digest; apt packages refreshed and scanned, not bit-reproducible. All GitHub actions pinned to full commit SHA (Node 24); Trivy v0.77.0 official binary pinned by SHA-256, no setup action or cache. Checkout credentials are not persisted. No npm installs in project CI or Docker build. Documentation previews retained as static files.
 - Consultar resultados de CI y SBOM; no asumir que la ausencia de hallazgos garantiza seguridad.
 
 ## Candidato 0.2.2/0.2.3

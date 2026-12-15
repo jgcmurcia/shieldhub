@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 — Supply-chain hardening candidate
+- Node 24 GitHub actions pinned by commit SHA; no persisted checkout credentials.
+- Remove npm and Node build stage; official hls.js release archive verified before extracting the same-version bundle. OSV exact-version gate.
+- Trivy official binary pinned by SHA-256; no action installer or shared cache. Preserve strict HIGH/CRITICAL gate; add secret scans. Static screenshot gallery, no npm-based generator in CI.
+- No changes to the direct streaming engine or authentication. Candidate must pass CI before publishing.
+
 ## 0.3.1 — Interfaz adaptable y despertar
 - Ancho fluido, escritorio con vídeo prioritario, móvil y orientación horizontal, modo Cine y fullscreen con salida explícita.
 - Ajustar sin recorte por defecto, Rellenar opcional; preferencias locales de calidad, imagen, cine y despertar.

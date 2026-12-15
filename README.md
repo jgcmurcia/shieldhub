@@ -20,10 +20,12 @@ Shield Hub combines the official scrcpy 4.1 server with direct H.264 delivery ov
 
 ## Interface
 
-The gallery below is generated from the real dashboard with synthetic demo imagery, not from anyone's private television feed. [Preview generation](docs/capture-ui.cjs).
+The gallery below is generated from the real dashboard with synthetic demo imagery, not from anyone's private television feed. [Preview provenance](docs/screenshots-provenance.md).
 
 <p align="center"><img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/desktop.png" alt="Desktop dashboard — synthetic demo" width="960"></p>
 <p align="center"><img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/mobile.png" alt="Mobile portrait — synthetic demo" width="245"> <img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/landscape.png" alt="Mobile landscape — synthetic demo" width="500"></p>
+
+**Security maintenance candidate 0.3.2:** removes npm installation, pins Node 24 CI actions and verifies release archives. See [CI](https://github.com/jgcmurcia/shieldhub/actions) for publication status. The verified 0.3.1 remains the rollback point.
 
 ## Highlights
 
