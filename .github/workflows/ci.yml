@@ -100,3 +100,46 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+  publish-ghcr:
+    needs: test-build-scan
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: shieldhub-docker-amd64
+          path: dist
+      - name: Verify and load exact audited image
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS
+          test "$(cat REVISION)" = "$GITHUB_SHA"
+          docker load -i shieldhub-image.tar.gz
+          version="$(tar -xOzf shieldhub-source.tar.gz VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(docker image inspect "shieldhub:$version" --format '{{.Id}}')" = "$(cat IMAGE_ID)"
+          test "$(docker image inspect "shieldhub:$version" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish versioned image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            docker pull "$image"
+            test "$(docker image inspect "$image" --format '{{.Id}}')" = "$(cat dist/IMAGE_ID)" || { echo "Version already exists with different content. Increment VERSION."; exit 1; }
+          else
+            docker tag "shieldhub:$VERSION" "$image"
+            docker push "$image"
+          fi
+          docker pull "$image"
+          test "$(docker image inspect "$image" --format '{{.Id}}')" = "$(cat dist/IMAGE_ID)"
+          docker image inspect "$image" --format '{{json .RepoDigests}}'
