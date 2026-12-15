@@ -23,3 +23,6 @@ Prueba física del usuario: H264 1280x720 válido, FIFO sin audio generó dos se
 
 ## 0.3.0 experimental
 Directo: fixtures de framing de scrcpy 4.1 (incluido session metadata), audio, vídeo, límites y comandos. Pruebas físicas pendientes: Brave de escritorio y móvil con certificado confiable, H264, AAC y sincronía, latencia, desconexión, pantalla estática, retorno HLS. No se garantiza soporte WebCodecs en Brave iOS ni audio AAC en todos los sistemas.
+
+## 0.3.1
+Prueba automatizada del comando Wake 224 y controles HTML. Pruebas visuales pendientes en Brave escritorio, móvil vertical/horizontal y pantalla completa. Confirmar despertar desde reposo real, conservación de preferencias y ausencia de regresiones en directo 1080p/60. El comando Wake requiere ADB accesible y no confirma por sí solo el estado de pantalla.

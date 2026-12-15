@@ -73,3 +73,11 @@ class TestHub(unittest.TestCase):
         with self.assertRaises(ssl.SSLError):
             app.Handler.reply(handler,200,b'segment','video/mp2t')
         self.assertEqual(self.req('GET','/health')[0],200)
+
+    def test_wake_key(self):
+        from subprocess import CompletedProcess
+        with patch.object(self.hub,'connect',return_value=True),patch.object(self.hub,'adb',return_value=CompletedProcess([],0)) as adb:
+            self.assertEqual(self.req('POST','/api/key',{'key':'wake','long':False},self.headers)[0],200)
+            adb.assert_called_once_with('-s',self.hub.device,'shell','input','keyevent','224')
+        self.assertEqual(self.req('POST','/api/key',{'key':'wake'},{} )[0],401)
+        self.assertEqual(self.req('POST','/api/key',{'key':'wake'},{**self.headers,'Origin':'https://evil.invalid'})[0],403)

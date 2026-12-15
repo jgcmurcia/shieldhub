@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — Interfaz adaptable y despertar
+- Ancho fluido, escritorio con vídeo prioritario, móvil y orientación horizontal, modo Cine y fullscreen con salida explícita.
+- Ajustar sin recorte por defecto, Rellenar opcional; preferencias locales de calidad, imagen, cine y despertar.
+- Botón Wake separado de Power y despertar antes de iniciar (configurable). Perfil 1080p/60 inicial.
+- Motor directo scrcpy, audio, autenticación, permisos y firewall sin cambios. Prueba API Wake y controles UI.
+
 ## 0.3.0 — Directo experimental
 - Paquetes nativos scrcpy 4.1 sobre HTTPS streaming autenticado, WebCodecs H264 y AAC experimental en Brave/Chromium.
 - Sin Matroska ni HLS en el motor directo; HLS opcional. Cola y tamaño de paquete acotados, túnel ADB local y captura exclusiva.

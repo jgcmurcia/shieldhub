@@ -1,4 +1,4 @@
-# Shield Hub Live 0.3.0
+# Shield Hub Live 0.3.1
 
 Centro de control privado para NVIDIA Shield. Motor directo experimental: protocolo scrcpy 4.1 por túnel ADB local, paquetes H264/AAC sobre HTTPS autenticado y WebCodecs en Brave/Chromium. HLS sigue disponible como alternativa. H.264 + AAC por scrcpy 4.1, remultiplexado a HLS mediante FFmpeg. Safari usa HLS nativo; Chromium y Firefox compatibles con MSE usan hls.js local. Sin servicios de terceros en tiempo de ejecución. No requiere recodificación de vídeo ni grabación persistente.
 
@@ -6,13 +6,16 @@ Centro de control privado para NVIDIA Shield. Motor directo experimental: protoc
 
 ## Instalación (Linux amd64, Ubuntu con systemd y Docker)
 
-**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.3.0 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
+**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.3.1 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
 
 La instalación endurecida se describe paso a paso en deploy/INSTALL.md. Se necesita nftables del host y un servicio systemd propio: no se modifica docker.service ni se vacía el firewall existente. El contenedor publica HTTPS únicamente en la IP LAN configurada y tiene reinicio Docker desactivado; systemd lo inicia después de aplicar su tabla nftables. No ejecutar docker compose up directamente ni compartir red con NPM. Acceso por IP privada con certificado local confiable; no requiere Tailscale, Funnel, NPM ni apertura de puertos.
 
 Abre la URL HTTPS en Safari/Chrome. Usuario shield, contraseña en /srv/docker/shieldhub-live/password (consulta localmente con sudo cat, no la compartas). Pulsa **Ver en directo** y, si el navegador bloquea autoplay, pulsa play en el vídeo. Desde Safari: Compartir > Añadir a pantalla de inicio. No hay caché offline de páginas privadas.
 
 ## Funcionamiento
+
+- Interfaz fluida adaptada a escritorio, móvil vertical y horizontal. Ajustar (contain) por defecto, sin recortar; Rellenar (cover) opcional. Modo Cine, pantalla completa nativa o alternativa dentro del navegador, y preferencias locales de imagen, calidad, cine y despertar automático. Calidad inicial 1080p/60 solicitada.
+- Botón Despertar envía KEYCODE_WAKEUP 224 mediante la API autenticada existente; auto-wake configurable (activado inicialmente), con pausa de 700 ms antes de capturar si se acepta el comando. No desbloquea el dispositivo ni lo enciende si ADB deja de estar accesible. Power conserva su función.
 
 - Directo: una sesión a la vez; sin Matroska, FFmpeg ni segmentación en esa ruta. HTTP streaming POST, no WebSocket ni WebRTC; conserva puerto y autenticación existentes. Audio WebCodecs AAC + Web Audio experimental, sin sincronización A/V garantizada; Android 11 debe estar despierto. No se ha medido latencia física. Si el navegador no ofrece VideoDecoder, selecciona HLS.
 
