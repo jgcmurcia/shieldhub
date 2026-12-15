@@ -15,7 +15,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, Node 24
+        with:
+          persist-credentials: false
       - name: Install test dependencies
         timeout-minutes: 8
         run: |
@@ -69,37 +71,38 @@ jobs:
         run: bash deploy/test-container-remux.sh
       - name: Verify egress isolation
         run: bash deploy/test-network.sh
+      - name: Install verified Trivy binary
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$archive"
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  '"$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/shield-tools"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/shield-tools" trivy
+          echo "$RUNNER_TEMP/shield-tools" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/shield-tools/trivy" --version
+      - name: Check bundled hls.js against OSV (fail closed)
+        run: python3 tools/check-bundled.py
       - name: Generate SBOM
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: shieldhub:ci
-          format: cyclonedx
-          output: sbom.cdx.json
-          exit-code: '0'
+        run: trivy image --format cyclonedx --output sbom.cdx.json --timeout 5m shieldhub:ci
       - name: Upload SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node 24
         with:
           name: shieldhub-sbom
           path: sbom.cdx.json
+          if-no-files-found: error
       - name: Full vulnerability report
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
-        with:
-          image-ref: shieldhub:ci
-          format: json
-          output: trivy-report.json
-          exit-code: '0'
+        run: trivy image --scanners vuln --format json --output trivy-report.json --ignorefile /dev/null --timeout 5m shieldhub:ci
       - name: Upload full vulnerability report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node 24
         with:
           name: trivy
           path: trivy-report.json
+          if-no-files-found: error
       - name: Security gate
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: shieldhub:ci
-          format: table
-          severity: HIGH,CRITICAL
-          exit-code: '1'
+        run: trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignorefile /dev/null --exit-code 1 --timeout 5m shieldhub:ci
+      - name: Source secret scan
+        run: trivy fs --scanners secret --ignorefile /dev/null --exit-code 1 --skip-dirs .git --timeout 3m .
       - name: Package exact audited image and deployment sources
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
@@ -114,7 +117,7 @@ jobs:
           (cd dist && sha256sum IMAGE_ID REVISION shieldhub-source.tar.gz shieldhub-image.tar.gz sbom.cdx.json trivy-report.json > SHA256SUMS)
       - name: Upload audited deployment bundle
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node 24
         with:
           name: shieldhub-docker-amd64
           path: dist/
@@ -129,7 +132,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, Node 24
         with:
           name: shieldhub-docker-amd64
           path: dist

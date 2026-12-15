@@ -23,6 +23,8 @@ Capturas generadas de la interfaz real con una escena de demostración sintétic
 <p align="center"><img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/desktop.png" alt="Desktop dashboard — synthetic demo" width="960"></p>
 <p align="center"><img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/mobile.png" alt="Mobile portrait — synthetic demo" width="245"> <img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/landscape.png" alt="Mobile landscape — synthetic demo" width="500"></p>
 
+**Candidato de seguridad 0.3.2:** elimina las instalaciones npm, fija acciones Node 24 y verifica archivos oficiales. Consulta [CI](https://github.com/jgcmurcia/shieldhub/actions) antes de actualizar. 0.3.1 sigue siendo el punto de restauración.
+
 ## Funciones
 
 | Función | Tecnología |

@@ -1,0 +1,17 @@
+{
+  "components": [
+    {
+      "name": "hls.js",
+      "version": "1.6.19",
+      "ecosystem": "npm",
+      "source": "https://github.com/video-dev/hls.js/releases/download/v1.6.19/release.zip",
+      "sha256": "1ea7ab9d20879b40c3e4d521d800da508d675e835cf5e3e00fd8862fa98ece85"
+    },
+    {
+      "name": "scrcpy",
+      "version": "4.1",
+      "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.1/scrcpy-linux-x86_64-v4.1.tar.gz",
+      "sha256": "ad56ae8bfeedf41e824945c11dbf55fcb092b3e615b9b486f48a50e30d389635"
+    }
+  ]
+}
