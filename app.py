@@ -195,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
             finally: self.hub.control.release()
         self.reply(404)
 
+    def stream_allowed(self): return True
+
     def direct_stream(self,profile,mode):
         capture=direct.DirectCapture(self.hub,PROFILES[profile],mode)
         try:
@@ -213,7 +215,12 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,RuntimeError,sp.TimeoutExpired) as e:
                 self.wfile.write(direct.pack(direct.ERROR,0,str(e).encode()[:300]))
                 return
+            next_auth=0
             while not capture.stop.is_set() and not self.hub.stop.is_set():
+                now=time.monotonic()
+                if now>=next_auth:
+                    if not self.stream_allowed(): break
+                    next_auth=now+1
                 try: kind,ts,data=capture.q.get(timeout=1)
                 except direct.queue.Empty:
                     if capture.proc.poll() is not None: break

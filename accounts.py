@@ -1,4 +1,4 @@
-"""Local multiuser authentication core, not yet connected to the HTTP API.
+"""Local multiuser authentication store.
 
 Only the application process should have access to the private state directory.
 Raw session tokens and passwords are never persisted.
@@ -196,3 +196,71 @@ class Store:
             user=self._session(c,token,now)
             controller=self._controller(c,now)
             return bool(user and controller and user['id']==controller['id'] and permission in self.perms(user))
+
+    def initialized(self):
+        with self.db() as c:
+            return bool(c.execute('SELECT 1 FROM users LIMIT 1').fetchone())
+
+    def list_users(self,token):
+        now=time.time()
+        with self.db() as c:
+            actor=self._manager(c,token,now)
+            rows=c.execute('SELECT * FROM users ORDER BY id').fetchall()
+            return [{**self.info(r),'enabled':bool(r['enabled']),
+                     'editable':ROLES[actor['role']]>ROLES[r['role']],
+                     'sessions':c.execute('SELECT COUNT(*) FROM sessions WHERE user_id=? AND expires>?',(r['id'],now)).fetchone()[0]}
+                    for r in rows if r['id']==actor['id'] or ROLES[actor['role']]>ROLES[r['role']]]
+
+    def edit_user(self,token,user_id,role,permissions,enabled):
+        if type(user_id) is not int or role not in ROLES or type(enabled) is not bool:
+            raise ValueError('Invalid account')
+        perms=frozenset(permissions)
+        now=time.time()
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            actor=self._manager(c,token,now)
+            target=c.execute('SELECT * FROM users WHERE id=?',(user_id,)).fetchone()
+            if not target or ROLES[actor['role']]<=ROLES[target['role']]:
+                raise PermissionError('Cannot manage this user')
+            self._can_manage(actor,role,perms)
+            c.execute('UPDATE users SET role=?,permissions=?,enabled=? WHERE id=?',
+                      (role,','.join(sorted(perms)),int(enabled),user_id))
+            c.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
+            c.commit()
+
+    def revoke_user(self,token,user_id):
+        if type(user_id) is not int: raise ValueError('Invalid account')
+        now=time.time()
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            actor=self._session(c,token,now)
+            target=c.execute('SELECT * FROM users WHERE id=?',(user_id,)).fetchone()
+            if not actor or not target or (actor['id']!=user_id and
+                ('manage_users' not in self.perms(actor) or ROLES[actor['role']]<=ROLES[target['role']])):
+                raise PermissionError('Cannot revoke this user')
+            c.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
+            c.commit()
+
+    def sessions(self,token):
+        now=time.time()
+        with self.db() as c:
+            actor=self._session(c,token,now)
+            if not actor: raise PermissionError('Not authorized')
+            rows=c.execute('SELECT token,created,seen,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC',(actor['id'],now)).fetchall()
+            return [{'current':hmac.compare_digest(r['token'],token_hash(token)),
+                     'created':r['created'],'seen':r['seen'],'expires':r['expires']} for r in rows]
+
+    def change_password(self,token,old,new):
+        now=time.time()
+        with self.db() as c:
+            actor=self._session(c,token,now)
+            if not actor: raise PermissionError('Not authorized')
+        if not verify_password(old,actor['password']): raise PermissionError('Wrong password')
+        hashed=password_hash(new)
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            current=self._session(c,token,time.time())
+            if not current or current['password']!=actor['password']: raise PermissionError('Not authorized')
+            c.execute('UPDATE users SET password=? WHERE id=?',(hashed,current['id']))
+            c.execute('DELETE FROM sessions WHERE user_id=?',(current['id'],))
+            c.commit()
