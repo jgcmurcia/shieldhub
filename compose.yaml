@@ -1,6 +1,6 @@
 services:
   shieldhub:
-    image: shieldhub:0.3.2
+    image: shieldhub:0.4.0-alpha.1
     pull_policy: never
     container_name: shieldhub-live
     # Managed by shieldhub.service AFTER firewall setup. Do not change to unless-stopped.

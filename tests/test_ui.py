@@ -24,7 +24,5 @@ class UI(unittest.TestCase):
         self.assertIn('data-fit="contain"', html)
         self.assertIn('<option selected value="1080-60">', html)
         version = (root / 'VERSION').read_text().strip()
-        parts = version.split('.')
-        self.assertEqual(len(parts), 3)
-        self.assertTrue(all(p.isascii() and p.isdecimal() for p in parts))
+        self.assertRegex(version, r'\A[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?\Z')
         self.assertIn(f'Versión <b>{version}</b>', html)
