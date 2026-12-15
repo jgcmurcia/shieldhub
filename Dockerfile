@@ -7,7 +7,7 @@ RUN curl -fsSL https://github.com/Genymobile/scrcpy/releases/download/v4.1/scrcp
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb python3 ffmpeg libudev1 libcap2 && rm -rf /var/lib/apt/lists/* && useradd -u 10001 -m shield
 COPY --from=fetch /opt/scrcpy /opt/scrcpy
-COPY app.py /app/
+COPY app.py direct.py /app/
 COPY web /app/web
 COPY --from=frontend /build/node_modules/hls.js/dist/hls.min.js /app/web/hls.min.js
 COPY --from=frontend /build/node_modules/hls.js/LICENSE /app/hls.js-LICENSE

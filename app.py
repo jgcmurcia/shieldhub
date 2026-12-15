@@ -1,4 +1,5 @@
 """Private Shield live gateway. No user-controlled subprocess arguments."""
+import direct
 import base64, collections, hmac, ipaddress, json, os, re, secrets, signal, ssl, subprocess as sp, threading, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,7 +37,7 @@ class Hub:
     def __init__(self, device, origin, password):
         self.device=device_address(device); self.origin=origin_address(origin)
         if len(password)<24: raise ValueError('Password too short')
-        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.audio_mode='auto'; self.audio_actual=None; self.generation=None; self.state='idle'; self.error=''; self.lastkey=0; self.failures=collections.deque(); self.auth_lock=threading.Lock()
+        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.capture_lock=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.audio_mode='auto'; self.audio_actual=None; self.generation=None; self.state='idle'; self.error=''; self.lastkey=0; self.failures=collections.deque(); self.auth_lock=threading.Lock()
     def auth_limited(self):
         now=time.monotonic()
         with self.auth_lock:
@@ -80,6 +81,8 @@ class Hub:
                 self.audio_actual='aac' if audio else 'off'
                 self.state='starting'; self.error='Modo automático: AAC no inició HLS; usando solo vídeo.' if fallback else ''
                 generation=secrets.token_hex(8)
+            if not self.capture_lock.acquire(blocking=False):
+                self.stop.wait(.5); continue
             try:
                 if not self.connect():
                     retry=8; raise RuntimeError('ADB no autorizado o Shield desconectada')
@@ -110,9 +113,11 @@ class Hub:
             finally:
                 terminate(a); terminate(b)
                 with self.lock: self.generation=None
-                if folder and folder.exists():
-                    for f in folder.iterdir(): f.unlink(missing_ok=True)
-                    folder.rmdir()
+                try:
+                    if folder and folder.exists():
+                        for f in folder.iterdir(): f.unlink(missing_ok=True)
+                        folder.rmdir()
+                finally: self.capture_lock.release()
             self.stop.wait(retry)
 
 class Handler(BaseHTTPRequestHandler):
@@ -142,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         if path=='/health': return self.reply(200,b'ok')
         if not self.authorized(): return
-        static={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript'),'/style.css':('style.css','text/css'),'/hls.min.js':('hls.min.js','application/javascript'),'/icon.svg':('icon.svg','image/svg+xml'),'/manifest.webmanifest':('manifest.webmanifest','application/manifest+json'),'/sw.js':('sw.js','application/javascript')}
+        static={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript'),'/direct.js':('direct.js','application/javascript'),'/style.css':('style.css','text/css'),'/hls.min.js':('hls.min.js','application/javascript'),'/icon.svg':('icon.svg','image/svg+xml'),'/manifest.webmanifest':('manifest.webmanifest','application/manifest+json'),'/sw.js':('sw.js','application/javascript')}
         if path in static:
             file,kind=static[path]
             try: return self.reply(200,(STATIC/file).read_bytes(),kind)
@@ -164,6 +169,11 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(length) or b'{}')
             if not isinstance(body,dict): return self.reply(400)
         except (ValueError,TypeError): return self.reply(400)
+        if self.path=='/api/direct':
+            profile=body.get('profile'); mode=body.get('audio')
+            if not isinstance(profile,str) or profile not in PROFILES or not isinstance(mode,str) or mode not in AUDIO_MODES: return self.reply(400)
+            if self.hub.active() or not self.hub.capture_lock.acquire(blocking=False): return self.json(409,{'error':'Otra captura está activa. Detén la sesión anterior.'})
+            return self.direct_stream(profile,mode)
         if self.path in ('/api/lease','/api/stop'):
             client=body.get('client'); profile=body.get('profile'); audio=body.get('audio')
             if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{32}',client) or (profile is not None and (not isinstance(profile,str) or profile not in PROFILES)) or (audio is not None and (not isinstance(audio,str) or audio not in AUDIO_MODES)): return self.reply(400)
@@ -184,6 +194,36 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,sp.TimeoutExpired): return self.reply(503)
             finally: self.hub.control.release()
         self.reply(404)
+
+    def direct_stream(self,profile,mode):
+        capture=direct.DirectCapture(self.hub,PROFILES[profile],mode)
+        try:
+            # HTTP/1.0 body delimited by connection close; no media buffering.
+            self.close_connection=True
+            self.connection.settimeout(3)
+            self.send_response(200)
+            self.send_header('Content-Type','application/octet-stream')
+            self.send_header('Cache-Control','no-store, no-transform')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('X-Frame-Options','DENY')
+            self.send_header('Connection','close')
+            self.end_headers()
+            try:
+                capture.start()
+            except (OSError,RuntimeError,sp.TimeoutExpired) as e:
+                self.wfile.write(direct.pack(direct.ERROR,0,str(e).encode()[:300]))
+                return
+            while not capture.stop.is_set() and not self.hub.stop.is_set():
+                try: kind,ts,data=capture.q.get(timeout=1)
+                except direct.queue.Empty:
+                    if capture.proc.poll() is not None: break
+                    kind,ts,data=direct.HEARTBEAT,0,b''
+                self.wfile.write(direct.pack(kind,ts,data))
+                if kind==direct.ERROR: break
+        except (BrokenPipeError,ConnectionResetError,ssl.SSLEOFError,ssl.SSLZeroReturnError,TimeoutError): pass
+        finally:
+            try: capture.close()
+            finally: self.hub.capture_lock.release()
 
 class BoundedServer(ThreadingHTTPServer):
     slots=threading.BoundedSemaphore(24)

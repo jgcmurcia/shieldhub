@@ -1,18 +1,20 @@
-# Shield Hub Live 0.2.5
+# Shield Hub Live 0.3.0
 
-Centro de control privado para NVIDIA Shield. H.264 + AAC por scrcpy 4.1, remultiplexado a HLS mediante FFmpeg. Safari usa HLS nativo; Chromium y Firefox compatibles con MSE usan hls.js local. Sin servicios de terceros en tiempo de ejecución. No requiere recodificación de vídeo ni grabación persistente.
+Centro de control privado para NVIDIA Shield. Motor directo experimental: protocolo scrcpy 4.1 por túnel ADB local, paquetes H264/AAC sobre HTTPS autenticado y WebCodecs en Brave/Chromium. HLS sigue disponible como alternativa. H.264 + AAC por scrcpy 4.1, remultiplexado a HLS mediante FFmpeg. Safari usa HLS nativo; Chromium y Firefox compatibles con MSE usan hls.js local. Sin servicios de terceros en tiempo de ejecución. No requiere recodificación de vídeo ni grabación persistente.
 
 **Experimental: no apto para exposición pública.** Consulta SECURITY.md y TESTING.md.
 
 ## Instalación (Linux amd64, Ubuntu con systemd y Docker)
 
-**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.2.5 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
+**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.3.0 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
 
 La instalación endurecida se describe paso a paso en deploy/INSTALL.md. Se necesita nftables del host y un servicio systemd propio: no se modifica docker.service ni se vacía el firewall existente. El contenedor publica HTTPS únicamente en la IP LAN configurada y tiene reinicio Docker desactivado; systemd lo inicia después de aplicar su tabla nftables. No ejecutar docker compose up directamente ni compartir red con NPM. Acceso por IP privada con certificado local confiable; no requiere Tailscale, Funnel, NPM ni apertura de puertos.
 
 Abre la URL HTTPS en Safari/Chrome. Usuario shield, contraseña en /srv/docker/shieldhub-live/password (consulta localmente con sudo cat, no la compartas). Pulsa **Ver en directo** y, si el navegador bloquea autoplay, pulsa play en el vídeo. Desde Safari: Compartir > Añadir a pantalla de inicio. No hay caché offline de páginas privadas.
 
 ## Funcionamiento
+
+- Directo: una sesión a la vez; sin Matroska, FFmpeg ni segmentación en esa ruta. HTTP streaming POST, no WebSocket ni WebRTC; conserva puerto y autenticación existentes. Audio WebCodecs AAC + Web Audio experimental, sin sincronización A/V garantizada; Android 11 debe estar despierto. No se ha medido latencia física. Si el navegador no ofrece VideoDecoder, selecciona HLS.
 
 - Un proceso de captura compartido, iniciado bajo demanda; el cliente renueva su sesión cada 3 s. Cerrar pestaña o detener deja caducar la sesión (25 s); no se graba en disco. HLS usa segmentos temporales en RAM con nombres exclusivos por generación, evitando caché obsoleta. El FIFO MKV no es un archivo de grabación. Modo automático: si AAC no genera una lista HLS en 18 s se reintenta solo vídeo. Selecciona Solo vídeo para omitir el audio o AAC (prueba) para insistir en sonido. El límite de 60 s sin segmentos nuevos reinicia el motor; pantallas estáticas/codificadores pueden afectar ese límite. La interfaz informa si AAC se solicita, no garantiza que el dispositivo capture audio.
 - Calidades 480p/25, 720p/30, 1080p/30 y 1080p/60: límites solicitados, no resolución/FPS garantizados. Intervalo de fotograma clave solicitado de 1 s; depende del codificador. La latencia HLS depende de GOP, búfer y navegador; no se ha medido en Shield.

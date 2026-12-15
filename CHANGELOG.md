@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — Directo experimental
+- Paquetes nativos scrcpy 4.1 sobre HTTPS streaming autenticado, WebCodecs H264 y AAC experimental en Brave/Chromium.
+- Sin Matroska ni HLS en el motor directo; HLS opcional. Cola y tamaño de paquete acotados, túnel ADB local y captura exclusiva.
+- Pruebas unitarias del framing v4.1; validación física y latencia pendientes.
+
 ## 0.2.5 — Desconexiones HTTPS durante HLS
 - Gestiona EOF TLS, cierre de conexión y timeout durante cabeceras o cuerpo de respuestas, sin desactivar TLS ni ocultar otros errores SSL.
 - Añade pruebas de regresión para clientes que cancelan la descarga. No implica que se haya resuelto la reproducción física ni AAC.

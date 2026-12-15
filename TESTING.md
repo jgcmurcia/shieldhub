@@ -20,3 +20,6 @@ La ejecución #6 pasó build, ADB con clave de solo lectura y remux, pero el tes
 
 ## 0.2.4
 Prueba física del usuario: H264 1280x720 válido, FIFO sin audio generó dos segmentos a los 10 s; FIFO con AAC LC 48 kHz estéreo no generó segmentos durante los primeros 15 s, solo uno al finalizar. Causa exacta de segmentación/intercalado sin confirmar (la pantalla puede haber cambiado menos durante la segunda prueba). Fallback y selector de modo no son una corrección definitiva de AAC. Se añade prueba sintética a tiempo real antes de EOF. Validación física y CI pendientes.
+
+## 0.3.0 experimental
+Directo: fixtures de framing de scrcpy 4.1 (incluido session metadata), audio, vídeo, límites y comandos. Pruebas físicas pendientes: Brave de escritorio y móvil con certificado confiable, H264, AAC y sincronía, latencia, desconexión, pantalla estática, retorno HLS. No se garantiza soporte WebCodecs en Brave iOS ni audio AAC en todos los sistemas.
