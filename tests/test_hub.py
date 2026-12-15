@@ -1,7 +1,7 @@
-import base64, http.client, json, os, tempfile, threading, unittest
+import base64, http.client, json, os, ssl, tempfile, threading, unittest
 from pathlib import Path
 import app
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 class TestHub(unittest.TestCase):
     def setUp(self):
@@ -56,3 +56,20 @@ class TestHub(unittest.TestCase):
             self.assertEqual(self.req('POST','/api/lease',{'client':x,'audio':value},self.headers)[0],400)
         self.assertEqual(self.req('POST','/api/lease',{'client':x,'audio':'aac'},self.headers)[0],200)
         self.assertEqual(self.hub.audio_mode,'aac')
+
+    def test_reply_client_disconnect(self):
+        for stage in ('end_headers','write'):
+            for exc in (ssl.SSLEOFError, ssl.SSLZeroReturnError, BrokenPipeError, ConnectionResetError, TimeoutError):
+                with self.subTest(stage=stage,error=exc.__name__):
+                    handler=Mock()
+                    handler.close_connection=False
+                    target=handler.end_headers if stage=='end_headers' else handler.wfile.write
+                    target.side_effect=exc('client closed')
+                    app.Handler.reply(handler,200,b'segment','video/mp2t')
+                    self.assertTrue(handler.close_connection)
+        # Unexpected SSL faults must remain visible rather than being swallowed.
+        handler=Mock()
+        handler.wfile.write.side_effect=ssl.SSLError('unexpected SSL failure')
+        with self.assertRaises(ssl.SSLError):
+            app.Handler.reply(handler,200,b'segment','video/mp2t')
+        self.assertEqual(self.req('GET','/health')[0],200)

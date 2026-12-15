@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5 — Desconexiones HTTPS durante HLS
+- Gestiona EOF TLS, cierre de conexión y timeout durante cabeceras o cuerpo de respuestas, sin desactivar TLS ni ocultar otros errores SSL.
+- Añade pruebas de regresión para clientes que cancelan la descarga. No implica que se haya resuelto la reproducción física ni AAC.
+
 ## 0.2.4 — Diagnóstico de streaming físico
 - Selector de audio: automático (fallback sin audio), solo vídeo, AAC experimental.
 - Fallback tras 18 s sin playlist inicial con AAC; watchdog de 60 s y backoff de reconexión.

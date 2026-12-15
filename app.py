@@ -122,11 +122,16 @@ class Handler(BaseHTTPRequestHandler):
     def hub(self): return self.server.hub
     def log_message(self,*args): pass
     def reply(self,status,data=b'',kind='text/plain; charset=utf-8',extra=None):
-        self.send_response(status); self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('X-Frame-Options','DENY'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        if extra: self.send_header(*extra)
-        self.end_headers()
-        try: self.wfile.write(data)
-        except (BrokenPipeError,ConnectionResetError): pass
+        try:
+            self.send_response(status); self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('X-Frame-Options','DENY'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            if extra: self.send_header(*extra)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError, ssl.SSLZeroReturnError, TimeoutError):
+            # A client may abandon an HLS segment or playlist mid-response.
+            # Never retry on a broken TLS stream or suppress unrelated SSL errors.
+            self.close_connection=True
+
     def json(self,status,obj): return self.reply(status,json.dumps(obj,ensure_ascii=False).encode(),'application/json; charset=utf-8')
     def authorized(self):
         if hmac.compare_digest(self.headers.get('Authorization','').encode(),self.hub.auth.encode()): return True

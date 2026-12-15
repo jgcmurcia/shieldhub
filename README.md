@@ -1,4 +1,4 @@
-# Shield Hub Live 0.2.4
+# Shield Hub Live 0.2.5
 
 Centro de control privado para NVIDIA Shield. H.264 + AAC por scrcpy 4.1, remultiplexado a HLS mediante FFmpeg. Safari usa HLS nativo; Chromium y Firefox compatibles con MSE usan hls.js local. Sin servicios de terceros en tiempo de ejecución. No requiere recodificación de vídeo ni grabación persistente.
 
@@ -6,7 +6,7 @@ Centro de control privado para NVIDIA Shield. H.264 + AAC por scrcpy 4.1, remult
 
 ## Instalación (Linux amd64, Ubuntu con systemd y Docker)
 
-**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.2.4 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
+**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.2.5 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
 
 La instalación endurecida se describe paso a paso en deploy/INSTALL.md. Se necesita nftables del host y un servicio systemd propio: no se modifica docker.service ni se vacía el firewall existente. El contenedor publica HTTPS únicamente en la IP LAN configurada y tiene reinicio Docker desactivado; systemd lo inicia después de aplicar su tabla nftables. No ejecutar docker compose up directamente ni compartir red con NPM. Acceso por IP privada con certificado local confiable; no requiere Tailscale, Funnel, NPM ni apertura de puertos.
 
