@@ -65,6 +65,9 @@ jobs:
           curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health
           test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18097/)" = 401
           curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/ > /dev/null
+          curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/hls.min.js -o "$tls/hls.js"
+          test -s "$tls/hls.js"
+          node --check "$tls/hls.js"
       - name: Verify read-only ADB key
         run: bash deploy/test-adb-key.sh
       - name: Verify candidate container remux
