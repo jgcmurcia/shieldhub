@@ -1,44 +1,98 @@
-# Shield Hub Live 0.3.1
+<p align="center"><img src="docs/hero.svg" width="960" alt="Shield Hub — Your TV. Your network. Your rules."></p>
 
-Centro de control privado para NVIDIA Shield. Motor directo experimental: protocolo scrcpy 4.1 por túnel ADB local, paquetes H264/AAC sobre HTTPS autenticado y WebCodecs en Brave/Chromium. HLS sigue disponible como alternativa. H.264 + AAC por scrcpy 4.1, remultiplexado a HLS mediante FFmpeg. Safari usa HLS nativo; Chromium y Firefox compatibles con MSE usan hls.js local. Sin servicios de terceros en tiempo de ejecución. No requiere recodificación de vídeo ni grabación persistente.
+<p align="center">
+  <a href="https://github.com/jgcmurcia/shieldhub/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/jgcmurcia/shieldhub?style=flat-square&color=a9ef72"></a>
+  <a href="https://github.com/jgcmurcia/shieldhub/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/jgcmurcia/shieldhub/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/jgcmurcia/shieldhub?style=flat-square"></a>
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.1-a9ef72?style=flat-square">
+  <img alt="Platform" src="https://img.shields.io/badge/Docker-linux%2Famd64-2496ed?style=flat-square">
+</p>
 
-**Experimental: no apto para exposición pública.** Consulta SECURITY.md y TESTING.md.
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a> · <a href="https://github.com/jgcmurcia/shieldhub/actions">Builds</a> · <a href="SECURITY.md">Security</a></p>
 
-## Instalación (Linux amd64, Ubuntu con systemd y Docker)
+# Shield Hub
 
-**No arrancar hasta que la ejecución CI del commit exacto esté verde y exista el artefacto shieldhub-docker-amd64.** No reconstruir una imagen distinta de la auditada para producción. La imagen base seleccionada es Ubuntu 24.04, fijada por digest. Esta versión es un candidato de prueba privada, no una versión estable. El artefacto temporal de GitHub contiene shieldhub-image.tar.gz, shieldhub-source.tar.gz, SHA256SUMS, REVISION, IMAGE_ID, SBOM y el informe Trivy. Cargar con docker load -i shieldhub-image.tar.gz y comprobar la etiqueta shieldhub:0.3.1 y la etiqueta OCI revision. GHCR publica automáticamente la imagen exacta después de CI verde; no usa latest.
+**A private, browser-based command center for NVIDIA Shield TV.** Watch and control your device over your own network, without a cloud media relay or mandatory external account.
 
-La instalación endurecida se describe paso a paso en deploy/INSTALL.md. Se necesita nftables del host y un servicio systemd propio: no se modifica docker.service ni se vacía el firewall existente. El contenedor publica HTTPS únicamente en la IP LAN configurada y tiene reinicio Docker desactivado; systemd lo inicia después de aplicar su tabla nftables. No ejecutar docker compose up directamente ni compartir red con NPM. Acceso por IP privada con certificado local confiable; no requiere Tailscale, Funnel, NPM ni apertura de puertos.
+Shield Hub combines the official scrcpy 4.1 server with direct H.264 delivery over authenticated HTTPS and WebCodecs decoding in compatible browsers. Its responsive interface brings the video, remote control and power controls together in one place.
 
-Abre la URL HTTPS en Safari/Chrome. Usuario shield, contraseña en /srv/docker/shieldhub-live/password (consulta localmente con sudo cat, no la compartas). Pulsa **Ver en directo** y, si el navegador bloquea autoplay, pulsa play en el vídeo. Desde Safari: Compartir > Añadir a pantalla de inicio. No hay caché offline de páginas privadas.
+> **Current release: 0.3.1 — private LAN testing.** Direct video has been exercised on physical NVIDIA Shield hardware with Brave at the requested 1080p/60 profile. Actual frame rate, latency and audio synchronization are not benchmarked. Do not expose this service to the public Internet.
 
-## Funcionamiento
+## Interface
 
-- Interfaz fluida adaptada a escritorio, móvil vertical y horizontal. Ajustar (contain) por defecto, sin recortar; Rellenar (cover) opcional. Modo Cine, pantalla completa nativa o alternativa dentro del navegador, y preferencias locales de imagen, calidad, cine y despertar automático. Calidad inicial 1080p/60 solicitada.
-- Botón Despertar envía KEYCODE_WAKEUP 224 mediante la API autenticada existente; auto-wake configurable (activado inicialmente), con pausa de 700 ms antes de capturar si se acepta el comando. No desbloquea el dispositivo ni lo enciende si ADB deja de estar accesible. Power conserva su función.
+The gallery below is generated from the real dashboard with synthetic demo imagery, not from anyone's private television feed. [Preview generation](docs/capture-ui.cjs).
 
-- Directo: una sesión a la vez; sin Matroska, FFmpeg ni segmentación en esa ruta. HTTP streaming POST, no WebSocket ni WebRTC; conserva puerto y autenticación existentes. Audio WebCodecs AAC + Web Audio experimental, sin sincronización A/V garantizada; Android 11 debe estar despierto. No se ha medido latencia física. Si el navegador no ofrece VideoDecoder, selecciona HLS.
+<p align="center"><img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/desktop.png" alt="Desktop dashboard — synthetic demo" width="960"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/mobile.png" alt="Mobile portrait — synthetic demo" width="245"> <img src="https://raw.githubusercontent.com/jgcmurcia/shieldhub/docs-screenshots/docs/screenshots/landscape.png" alt="Mobile landscape — synthetic demo" width="500"></p>
 
-- Un proceso de captura compartido, iniciado bajo demanda; el cliente renueva su sesión cada 3 s. Cerrar pestaña o detener deja caducar la sesión (25 s); no se graba en disco. HLS usa segmentos temporales en RAM con nombres exclusivos por generación, evitando caché obsoleta. El FIFO MKV no es un archivo de grabación. Modo automático: si AAC no genera una lista HLS en 18 s se reintenta solo vídeo. Selecciona Solo vídeo para omitir el audio o AAC (prueba) para insistir en sonido. El límite de 60 s sin segmentos nuevos reinicia el motor; pantallas estáticas/codificadores pueden afectar ese límite. La interfaz informa si AAC se solicita, no garantiza que el dispositivo capture audio.
-- Calidades 480p/25, 720p/30, 1080p/30 y 1080p/60: límites solicitados, no resolución/FPS garantizados. Intervalo de fotograma clave solicitado de 1 s; depende del codificador. La latencia HLS depende de GOP, búfer y navegador; no se ha medido en Shield.
-- Mando ADB con lista cerrada y pulsación larga. Las teclas canal/volumen/encendido dependen de la app y del dispositivo; no se presupone que TiviMate las soporte todas. No se intenta sortear DRM.
-- No WebRTC, Authentik, Remote v2 ni IPTV independiente aún. HLS no es equivalente a WebRTC en latencia.
+## Highlights
 
-## Diagnóstico
+| Experience | Implementation |
+|---|---|
+| Direct low-latency video | Native scrcpy packets → HTTPS → WebCodecs; no Matroska or HLS in direct mode |
+| Audio | AAC via WebCodecs + Web Audio (experimental; Android 11 must be awake) |
+| Full-screen & theater mode | Responsive layout, contain by default, optional cover |
+| Remote control | Direction pad, media, volume, power, dedicated Wake and configurable auto-wake |
+| Quality profiles | 480p/25, 720p/30, 1080p/30, 1080p/60 requested |
+| Compatibility fallback | Local FFmpeg HLS remux and bundled hls.js |
+| Privacy | No application telemetry, cloud relay or persistent video recording |
+| Deployment | Docker on Linux amd64, TLS, dedicated ADB identity, host firewall |
+
+## Architecture
+
+<img src="docs/architecture.svg" alt="Shield Hub network architecture: local browser, HTTPS, isolated container, ADB, NVIDIA Shield" width="900">
+
+Direct mode supports one active capture. HLS is the compatibility engine; it has higher latency and temporary segments in RAM. The direct audio path is experimental and does not guarantee perfect A/V sync. DRM-protected content may not be visible; Shield Hub does not attempt to bypass DRM.
+
+## Install
+
+**Prerequisites:** Linux amd64, Docker Compose, nftables, systemd for the hardened startup procedure, ADB network debugging enabled on the Shield, and a trusted local TLS certificate.
+
+1. Read the [hardened installation guide](deploy/INSTALL.md) and [security model](SECURITY.md). Prepare a dedicated ADB key, password, TLS certificate and host firewall before starting the container.
+2. Download the audited image from GHCR or the exact [CI deployment artifact](https://github.com/jgcmurcia/shieldhub/actions/runs/49629812883):
 
 ```bash
-sudo journalctl -u shieldhub -n 150 --no-pager
-docker compose exec shieldhub adb devices -l
-docker compose exec shieldhub /opt/scrcpy/scrcpy --version
-docker stats shieldhub-live
+docker pull ghcr.io/jgcmurcia/shieldhub:0.3.1
 ```
 
-Si ADB aparece unauthorized, acepta el aviso en la Shield. Si no hay imagen/sonido, prueba primero pantalla de inicio y una app con contenido no protegido. No desactives DRM. Si el build falla en SHA, no desactives la verificación. Si el puerto está ocupado, cambia HOST_PORT y el proxy.
+3. Use the supplied [Compose definition](compose.yaml) and installation guide. The local Compose file uses the verified local image tag; if using GHCR, follow the guide and set the matching image reference. Do not start before applying the dedicated firewall. Do not change the restart policy without a fail-closed boot procedure.
+4. Open the configured LAN HTTPS URL, for example `https://192.168.1.10:8097` (example only). Log in as `shield` with the generated local password; approve the new ADB key on the television.
 
-## Actualización, respaldo y rollback
+For Brave/Chromium, choose **Direct**. A trusted HTTPS origin and WebCodecs H.264 support are required. HLS remains available if direct decoding is unsupported. Brave on iOS may behave differently from desktop. Wake requires an already reachable, authorized ADB endpoint.
 
-Conserva una copia privada cifrada de /srv/docker/shieldhub-live y .env, y una copia de la versión anterior del código. No los incluyas en Git. Antes de actualizar, conserva la imagen auditada anterior, detén el servicio con systemctl stop shieldhub, revisa el nuevo commit y su artefacto CI y conserva las reglas. Para volver atrás usa solo una versión previamente auditada y compatible con el aislamiento. Para desinstalar: systemctl disable --now shieldhub; la retirada explícita de la tabla dedicada se documenta en deploy/INSTALL.md; borrar los datos persistentes es opcional y elimina la autorización/contraseña del contenedor. No revocar todas las claves de la Shield si hay otros clientes.
+## Security & privacy
 
-## Desarrollo
+- HTTPS and HTTP Basic authentication in 0.3.1; origin checks for control requests.
+- Read-only container, non-root UID, dropped capabilities, no Docker socket or host networking.
+- Dedicated bridge and host nftables rules intended to restrict new connections to the configured Shield endpoint.
+- Dedicated credentials and certificates mounted read-only; media is not persistently recorded by the application.
+- No third-party CDN at runtime. README badges are external GitHub documentation assets, not part of the application.
+- CI tests, SBOM, Trivy vulnerability gate and versioned GHCR publishing. Static libraries bundled with scrcpy require additional review; a passing scan is not a security guarantee.
 
-VERSION y CHANGELOG.md documentan el versionado semántico. Ejecuta python3 -m unittest discover -s tests -v y node --check web/app.js. El pipeline de GitHub Actions debe compilar, escanear y generar una SBOM antes de distribuir imágenes. Consulta las ejecuciones en la pestaña Actions. Ninguna prueba automatizada reemplaza las pruebas físicas.
+See [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), and the [deployment guide](deploy/INSTALL.md) for limitations, backup and rollback. Never publish your local credentials or private CA key.
+
+## Roadmap
+
+| Milestone | Status |
+|---|---|
+| Direct streaming and responsive dashboard | Available in 0.3.1 |
+| Local accounts, password hashing, revocable sessions and granular permissions | 0.4.0 — planned |
+| Priority-based control, idle release and temporary delegation | 0.4.1 — planned |
+| One capture, multiple viewers and independent bounded queues | 0.4.2 — planned |
+| Optional TOTP, expiring guests and Authentik integration | 0.4.3 — planned |
+
+The 0.3.1 image remains the rollback point. Roadmap items are not current features.
+
+## Development
+
+```bash
+python3 -m unittest discover -s tests -v
+node --check web/app.js
+node --check web/direct.js
+```
+
+See [changelog](CHANGELOG.md) · [test matrix](TESTING.md) · [issues](https://github.com/jgcmurcia/shieldhub/issues). If Shield Hub is useful to you, consider [starring the repository](https://github.com/jgcmurcia/shieldhub).
+
+## Credits & license
+
+Shield Hub is MIT-licensed ([LICENSE](LICENSE)). Built on [scrcpy](https://github.com/Genymobile/scrcpy), [ADB](https://developer.android.com/tools/adb), [FFmpeg](https://ffmpeg.org/) and [hls.js](https://github.com/video-dev/hls.js). Third-party components retain their own licenses. NVIDIA and Shield are trademarks of their respective owner; this is an independent project.
