@@ -43,7 +43,7 @@ jobs:
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
       - name: JavaScript syntax
-        run: node --check web/app.js && node --check web/direct.js && node --check web/sw.js
+        run: node --check web/app.js && node --check web/direct.js && node --check web/sw.js && node --check web/login.js && node --check web/account.js
       - name: Build Docker image
         run: |
           version="$(cat VERSION)"
@@ -58,18 +58,24 @@ jobs:
           set -e
           secret="$(mktemp)"
           tls="$(mktemp -d)"
+          state="$(mktemp -d)"
+          sudo chown 10001:10001 "$state"
+          chmod 700 "$tls"
+          sudo chmod 700 "$state"
           chmod 755 "$tls"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tls/server.key" -out "$tls/server.crt"
           chmod 644 "$tls/server.key" "$tls/server.crt"
           chmod 644 "$secret"
           openssl rand -hex 32 > "$secret"
-          trap 'docker rm -f shieldhub-ci >/dev/null 2>&1 || true; rm -f "$secret"; rm -rf "$tls"' EXIT
-          docker run -d --name shieldhub-ci --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001 --tmpfs /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700 -e SHIELD=192.168.1.100:5555 -e PUBLIC_ORIGIN=https://shield.example.invalid -v "$secret:/run/shield-password:ro" -v "$tls:/run/shield-tls:ro" -p 127.0.0.1:18097:8097 shieldhub:ci
+          trap 'docker rm -f shieldhub-ci >/dev/null 2>&1 || true; rm -f "$secret"; rm -rf "$tls"; sudo rm -rf "$state"' EXIT
+          docker run -d --name shieldhub-ci --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001 --tmpfs /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700 -v "$state:/state" -e SHIELD=192.168.1.100:5555 -e PUBLIC_ORIGIN=https://shield.example.invalid -v "$secret:/run/shield-password:ro" -v "$tls:/run/shield-tls:ro" -p 127.0.0.1:18097:8097 shieldhub:ci
           for i in {1..20}; do curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health && break; sleep 1; done
           curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health
-          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18097/)" = 401
-          curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/ > /dev/null
-          curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/hls.min.js -o "$tls/hls.js"
+          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18097/api/me)" = 401
+          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' -u "shield:$(cat "$secret")" https://127.0.0.1:18097/api/me)" = 401
+          python3 -c 'import json,sys; print(json.dumps({"name":"shield","password":open(sys.argv[1]).read().strip()}))' "$secret" | curl --cacert "$tls/server.crt" -fsS -c "$tls/cookies" -H 'Origin: https://shield.example.invalid' -H 'X-Shield-Control: 1' -H 'Content-Type: application/json' --data-binary @- https://127.0.0.1:18097/api/login >/dev/null
+          curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/api/me | python3 -c 'import json,sys; assert json.load(sys.stdin)["user"]["role"]=="owner"'
+          curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/hls.min.js -o "$tls/hls.js"
           test -s "$tls/hls.js"
           node --check "$tls/hls.js"
       - name: Verify read-only ADB key

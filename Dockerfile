@@ -6,7 +6,7 @@ RUN set -eu; curl --fail --silent --show-error --location --proto '=https' --pro
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb python3 ffmpeg libudev1 libcap2 && rm -rf /var/lib/apt/lists/* && useradd -u 10001 -m shield
 COPY --from=fetch /opt/scrcpy /opt/scrcpy
-COPY app.py direct.py accounts.py /app/
+COPY app.py direct.py accounts.py multi.py /app/
 COPY web /app/web
 COPY --from=fetch /opt/hls/hls.min.js /app/web/hls.min.js
 COPY vendor/hls.js-LICENSE /app/hls.js-LICENSE
@@ -15,4 +15,4 @@ ENV PYTHONDONTWRITEBYTECODE=1 HOME=/home/shield ADB=/usr/bin/adb SCRCPY_SERVER_P
 USER 10001:10001
 RUN /opt/scrcpy/scrcpy --version && ffmpeg -version && adb version
 EXPOSE 8097
-CMD ["python3","-u","/app/app.py"]
+CMD ["python3","-u","/app/multi.py"]

@@ -67,3 +67,20 @@ body.theater .remote{max-width:440px;width:100%;margin-inline:auto}
   nav{display:none}
   body{padding-bottom:env(safe-area-inset-bottom)}
 }
+
+[hidden]{display:none!important}
+.login-page{display:grid;place-items:center;min-height:100dvh;padding:20px}
+.login-shell{width:min(100%,440px);padding:0}
+.login-panel{padding:clamp(22px,5vw,36px);box-shadow:0 20px 70px #0005}
+.login-panel h1{font-size:clamp(35px,8vw,52px)}
+.login-panel form,.account-panel form{display:grid;gap:12px;margin:20px 0}
+.login-panel input,.account-panel input:not([type=checkbox]),.account-panel select{display:block;width:100%;margin-top:5px;border:1px solid var(--line);border-radius:11px;padding:12px;background:#11151a;color:var(--text);font:inherit}
+.login-panel label,.account-panel label{font-size:13px;color:var(--muted)}
+.account-panel{margin-top:16px}
+.account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.account-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.account-row div{flex:1 1 190px}
+.permissions-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.permissions-grid label{display:flex;gap:7px;align-items:center}
+.permissions-grid input{accent-color:var(--accent)}
+@media(max-width:720px){.account-grid{grid-template-columns:1fr}#accountToggle{font-size:12px}}
