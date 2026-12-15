@@ -1,0 +1,21 @@
+"""Synthetic audiovisual source; does not test scrcpy or physical Shield."""
+import shutil, os, subprocess as sp, tempfile, unittest
+from pathlib import Path
+import app
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg unavailable')
+class HLS(unittest.TestCase):
+    def test_fifo_to_hls(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d); fifo=folder/'stream.mkv'; os.mkfifo(fifo)
+            consumer=sp.Popen(app.ffmpeg_command(fifo,folder),stdout=sp.DEVNULL,stderr=sp.PIPE)
+            producer=sp.Popen(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=25','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','8','-c:v','libx264','-preset','ultrafast','-g','25','-c:a','aac','-f','matroska','-y',str(fifo)],stderr=sp.PIPE)
+            try:
+                _,err=producer.communicate(timeout=20);self.assertEqual(producer.returncode,0,err.decode())
+                _,err=consumer.communicate(timeout=20);self.assertEqual(consumer.returncode,0,err.decode())
+                playlist=(folder/'live.m3u8').read_text();self.assertIn('#EXTINF:',playlist)
+                segment=next(folder.glob('seg*.ts'))
+                output=sp.check_output(['ffprobe','-v','error','-show_entries','stream=codec_name','-of','csv=p=0',str(segment)]).decode()
+                self.assertIn('h264',output);self.assertIn('aac',output)
+            finally:
+                app.terminate(producer);app.terminate(consumer)

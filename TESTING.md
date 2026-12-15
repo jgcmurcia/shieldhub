@@ -1,0 +1,7 @@
+# Validación 0.2.0
+
+En el paquete previo se ejecutó python -m unittest discover -s tests -v: 8 pruebas OK. Incluye servidor HTTP real en loopback (auth, CSRF, validación de entradas, sesiones, lista de comandos; ADB simulado) y FIFO Matroska -> HLS real con FFmpeg, fuente sintética H.264/AAC y comprobación con ffprobe. node --check web/app.js y node --check web/sw.js: OK. El repositorio debe volver a ejecutar estas pruebas; el test FFmpeg no valida que scrcpy pueda escribir a FIFO en la Shield.
+
+Pendiente: construir imagen y escanear, verificar ADB y streaming sobre Shield, comprobar audio y vídeo en Safari, Chrome y PWA, medir latencia/consumo, cambiar calidad, probar desconexión y cierre automático. No asumir que una prueba sintética acredita DRM o captura física.
+
+Inspección visual previa: renderizado estático del HTML/CSS real en Chromium a 393 y 1280 px, sin desbordamiento horizontal. La navegación del navegador al servidor local fue bloqueada por la política del entorno; no se ha verificado el comportamiento JS en navegador ni Safari.

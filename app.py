@@ -1,0 +1,158 @@
+"""Private Shield live gateway. No user-controlled subprocess arguments."""
+import base64, hmac, ipaddress, json, os, re, secrets, signal, subprocess as sp, threading, time
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+ROOT=Path(os.getenv('LIVE_ROOT','/live')); STATIC=Path(__file__).parent/'web'
+PROFILES={'480':(854,25,'1M'),'720':(1280,30,'4M'),'1080':(1920,30,'6M'),'1080-60':(1920,60,'8M')}
+KEYS={'home':3,'back':4,'up':19,'down':20,'left':21,'right':22,'ok':23,'play':85,'rewind':89,'forward':90,'volumeup':24,'volumedown':25,'mute':164,'menu':82,'power':26,'sleep':223,'wake':224,'channelup':166,'channeldown':167}
+
+def device_address(value):
+    host, sep, port=value.partition(':'); ip=ipaddress.IPv4Address(host)
+    if not sep or not port.isdecimal() or not 1<=int(port)<=65535 or not any(ip in ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')): raise ValueError('SHIELD must be a private IPv4:port')
+    return f'{ip}:{int(port)}'
+
+def origin_address(value):
+    u=urlsplit(value)
+    if u.scheme!='https' or not u.hostname or u.username or u.password or u.path not in ('','/') or u.query or u.fragment: raise ValueError('PUBLIC_ORIGIN must be an HTTPS origin')
+    return f'https://{u.netloc}'
+
+def terminate(p):
+    if p and p.poll() is None:
+        p.terminate()
+        try: p.wait(timeout=4)
+        except sp.TimeoutExpired: p.kill(); p.wait()
+
+def scrcpy_command(device, profile, fifo):
+    size,fps,bitrate=PROFILES[profile]
+    return ['/opt/scrcpy/scrcpy','-s',device,'--video-codec=h264','--audio-codec=aac','--max-size='+str(size),'--max-fps='+str(fps),'--video-bit-rate='+bitrate,'--video-codec-options=i-frame-interval=1','--no-playback','--no-window','--no-control','--record-format=mkv','--record='+str(fifo)]
+
+def ffmpeg_command(fifo, folder):
+    return ['ffmpeg','-nostdin','-hide_banner','-loglevel','warning','-probesize','1000000','-analyzeduration','1000000','-i',str(fifo),'-map','0:v:0','-map','0:a:0?','-c','copy','-f','hls','-hls_time','2','-hls_list_size','5','-hls_delete_threshold','2','-hls_flags','delete_segments+omit_endlist+temp_file','-hls_segment_filename',str(folder/'seg%09d.ts'),str(folder/'live.m3u8')]
+
+class Hub:
+    def __init__(self, device, origin, password):
+        self.device=device_address(device); self.origin=origin_address(origin)
+        if len(password)<24: raise ValueError('Password too short')
+        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.generation=None; self.state='idle'; self.error=''; self.lastkey=0
+    def adb(self,*args): return sp.run(['adb',*args],timeout=8,stdout=sp.PIPE,stderr=sp.STDOUT)
+    def connect(self):
+        self.adb('connect',self.device)
+        return self.adb('-s',self.device,'get-state').stdout.strip()==b'device'
+    def active(self):
+        now=time.monotonic()
+        with self.lock:
+            self.leases={k:v for k,v in self.leases.items() if now-v<25}; return bool(self.leases)
+    def lease(self, client, profile):
+        with self.lock:
+            self.active()
+            if profile and profile!=self.profile and self.leases and any(k!=client for k in self.leases): return False
+            if client not in self.leases and len(self.leases)>=16: return False
+            if profile: self.profile=profile
+            self.leases[client]=time.monotonic(); return True
+    def status(self):
+        with self.lock:
+            ready=bool(self.generation and (ROOT/self.generation/'live.m3u8').is_file())
+            return dict(state='live' if ready and self.state=='starting' else self.state, error=self.error, profile=self.profile, stream=f'/media/{self.generation}/live.m3u8' if ready else None)
+    def worker(self):
+        while not self.stop.is_set():
+            if not self.active():
+                with self.lock: self.state='idle'; self.error=''
+                self.stop.wait(.5); continue
+            a=b=None; folder=None; fifo=None
+            with self.lock: self.state='starting'; self.error=''; profile=self.profile; generation=secrets.token_hex(8)
+            try:
+                if not self.connect(): raise RuntimeError('ADB no autorizado o Shield desconectada')
+                folder=ROOT/generation; folder.mkdir(mode=0o700); fifo=folder/'stream.mkv'; os.mkfifo(fifo,0o600)
+                with self.lock: self.generation=generation
+                b=sp.Popen(ffmpeg_command(fifo,folder)); a=sp.Popen(scrcpy_command(self.device,profile,fifo))
+                started=time.monotonic(); last_progress=started; previous=None
+                while not self.stop.wait(.5) and self.active() and self.profile==profile:
+                    if a.poll() is not None or b.poll() is not None: raise RuntimeError('Captura interrumpida; consulta docker logs')
+                    playlist=folder/'live.m3u8'
+                    try: current=playlist.stat().st_mtime_ns
+                    except FileNotFoundError: current=None
+                    if current!=previous: previous=current; last_progress=time.monotonic()
+                    if time.monotonic()-last_progress>35: raise RuntimeError('No llegan segmentos; comprueba vídeo, audio y codificador')
+            except (OSError,RuntimeError,sp.TimeoutExpired) as e:
+                print('Capture:',str(e),flush=True)
+                with self.lock: self.state='retrying'; self.error=str(e)
+            finally:
+                terminate(a); terminate(b)
+                with self.lock: self.generation=None
+                if folder and folder.exists():
+                    for f in folder.iterdir(): f.unlink(missing_ok=True)
+                    folder.rmdir()
+            self.stop.wait(2)
+
+class Handler(BaseHTTPRequestHandler):
+    server_version='ShieldHub'; sys_version=''; protocol_version='HTTP/1.0'
+    def setup(self): super().setup(); self.connection.settimeout(12)
+    @property
+    def hub(self): return self.server.hub
+    def log_message(self,*args): pass
+    def reply(self,status,data=b'',kind='text/plain; charset=utf-8',extra=None):
+        self.send_response(status); self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('X-Frame-Options','DENY'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; img-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if extra: self.send_header(*extra)
+        self.end_headers()
+        try: self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError): pass
+    def json(self,status,obj): return self.reply(status,json.dumps(obj,ensure_ascii=False).encode(),'application/json; charset=utf-8')
+    def authorized(self):
+        if hmac.compare_digest(self.headers.get('Authorization','').encode(),self.hub.auth.encode()): return True
+        self.reply(401,b'Authentication required',extra=('WWW-Authenticate','Basic realm="Shield Hub", charset="UTF-8"')); return False
+    def do_GET(self):
+        path=urlsplit(self.path).path
+        if path=='/health': return self.reply(200,b'ok')
+        if not self.authorized(): return
+        static={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript'),'/style.css':('style.css','text/css'),'/hls.min.js':('hls.min.js','application/javascript'),'/icon.svg':('icon.svg','image/svg+xml'),'/manifest.webmanifest':('manifest.webmanifest','application/manifest+json'),'/sw.js':('sw.js','application/javascript')}
+        if path in static:
+            file,kind=static[path]
+            try: return self.reply(200,(STATIC/file).read_bytes(),kind)
+            except FileNotFoundError: return self.reply(404)
+        if path=='/api/status': return self.json(200,self.hub.status())
+        m=re.fullmatch(r'/media/([0-9a-f]{16})/(live\.m3u8|seg\d{9}\.ts)',path)
+        if m and m[1]==self.hub.generation:
+            try: data=(ROOT/m[1]/m[2]).read_bytes()
+            except FileNotFoundError: return self.reply(404)
+            return self.reply(200,data,'application/vnd.apple.mpegurl' if m[2].endswith('m3u8') else 'video/mp2t')
+        self.reply(404)
+    def do_POST(self):
+        if not self.authorized(): return
+        if self.headers.get('Origin')!=self.hub.origin or self.headers.get('X-Shield-Control')!='1': return self.reply(403)
+        try:
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<=length<=512: return self.reply(413)
+            body=json.loads(self.rfile.read(length) or b'{}')
+            if not isinstance(body,dict): return self.reply(400)
+        except (ValueError,TypeError): return self.reply(400)
+        if self.path in ('/api/lease','/api/stop'):
+            client=body.get('client'); profile=body.get('profile')
+            if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{32}',client) or (profile is not None and (not isinstance(profile,str) or profile not in PROFILES)): return self.reply(400)
+            if self.path=='/api/stop':
+                with self.hub.lock: self.hub.leases.pop(client,None)
+            elif not self.hub.lease(client,profile): return self.json(409,{'error':'Otro cliente está usando una calidad distinta'})
+            return self.json(200,self.hub.status())
+        if self.path=='/api/key':
+            key=body.get('key'); long=body.get('long',False)
+            if not isinstance(key,str) or key not in KEYS or not isinstance(long,bool): return self.reply(400)
+            if not self.hub.control.acquire(blocking=False): return self.reply(429)
+            try:
+                if time.monotonic()-self.hub.lastkey<.12: return self.reply(429)
+                self.hub.lastkey=time.monotonic()
+                if not self.hub.connect(): return self.json(503,{'error':'ADB no autorizado o desconectado'})
+                args=['-s',self.hub.device,'shell','input','keyevent']+(['--longpress'] if long else [])+[str(KEYS[key])]
+                result=self.hub.adb(*args); return self.json(200 if result.returncode==0 else 503,{'ok':result.returncode==0})
+            except (OSError,sp.TimeoutExpired): return self.reply(503)
+            finally: self.hub.control.release()
+        self.reply(404)
+
+if __name__=='__main__':
+    hub=Hub(os.environ['SHIELD'],os.environ['PUBLIC_ORIGIN'],Path('/run/shield-password').read_text().strip())
+    server=ThreadingHTTPServer(('0.0.0.0',8097),Handler); server.hub=hub
+    thread=threading.Thread(target=hub.worker); thread.start()
+    def shutdown(*_): hub.stop.set(); threading.Thread(target=server.shutdown,daemon=True).start()
+    signal.signal(signal.SIGTERM,shutdown); signal.signal(signal.SIGINT,shutdown)
+    try: server.serve_forever()
+    finally: hub.stop.set(); thread.join(timeout=20); server.server_close()

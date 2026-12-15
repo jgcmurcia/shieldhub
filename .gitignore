@@ -1,0 +1,7 @@
+.env
+*.key
+adbkey*
+password
+__pycache__/
+*.pyc
+*.zip
