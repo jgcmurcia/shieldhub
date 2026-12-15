@@ -31,14 +31,18 @@ jobs:
         run: |
           set -e
           secret="$(mktemp)"
+          tls="$(mktemp -d)"
+          chmod 755 "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tls/server.key" -out "$tls/server.crt"
+          chmod 644 "$tls/server.key" "$tls/server.crt"
           chmod 644 "$secret"
           openssl rand -hex 32 > "$secret"
-          trap 'docker rm -f shieldhub-ci >/dev/null 2>&1 || true; rm -f "$secret"' EXIT
-          docker run -d --name shieldhub-ci --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001 --tmpfs /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700 -e SHIELD=192.168.1.100:5555 -e PUBLIC_ORIGIN=https://shield.example.invalid -v "$secret:/run/shield-password:ro" -p 127.0.0.1:18097:8097 shieldhub:ci
-          for i in {1..20}; do curl -fsS http://127.0.0.1:18097/health && break; sleep 1; done
-          curl -fsS http://127.0.0.1:18097/health
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18097/)" = 401
-          curl -fsS -u "shield:$(cat "$secret")" http://127.0.0.1:18097/ > /dev/null
+          trap 'docker rm -f shieldhub-ci >/dev/null 2>&1 || true; rm -f "$secret"; rm -rf "$tls"' EXIT
+          docker run -d --name shieldhub-ci --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001 --tmpfs /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700 -e SHIELD=192.168.1.100:5555 -e PUBLIC_ORIGIN=https://shield.example.invalid -v "$secret:/run/shield-password:ro" -v "$tls:/run/shield-tls:ro" -p 127.0.0.1:18097:8097 shieldhub:ci
+          for i in {1..20}; do curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health && break; sleep 1; done
+          curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health
+          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18097/)" = 401
+          curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/ > /dev/null
       - name: Verify read-only ADB key
         run: bash deploy/test-adb-key.sh
       - name: Verify candidate container remux

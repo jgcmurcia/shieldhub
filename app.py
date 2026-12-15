@@ -1,5 +1,5 @@
 """Private Shield live gateway. No user-controlled subprocess arguments."""
-import base64, collections, hmac, ipaddress, json, os, re, secrets, signal, subprocess as sp, threading, time
+import base64, collections, hmac, ipaddress, json, os, re, secrets, signal, ssl, subprocess as sp, threading, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -164,12 +164,19 @@ class BoundedServer(ThreadingHTTPServer):
         try: super().process_request(request,address)
         except BaseException: self.slots.release(); raise
     def process_request_thread(self,request,address):
-        try: super().process_request_thread(request,address)
+        try:
+            request.settimeout(8)
+            try: secured=self.tls_context.wrap_socket(request,server_side=True)
+            except OSError:
+                self.shutdown_request(request); return
+            super().process_request_thread(secured,address)
         finally: self.slots.release()
 
 if __name__=='__main__':
     hub=Hub(os.environ['SHIELD'],os.environ['PUBLIC_ORIGIN'],Path('/run/shield-password').read_text().strip())
-    server=BoundedServer(('0.0.0.0',8097),Handler); server.hub=hub
+    tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); tls.minimum_version=ssl.TLSVersion.TLSv1_2
+    tls.load_cert_chain('/run/shield-tls/server.crt','/run/shield-tls/server.key')
+    server=BoundedServer(('0.0.0.0',8097),Handler); server.hub=hub; server.tls_context=tls
     thread=threading.Thread(target=hub.worker); thread.start()
     def shutdown(*_): hub.stop.set(); threading.Thread(target=server.shutdown,daemon=True).start()
     signal.signal(signal.SIGTERM,shutdown); signal.signal(signal.SIGINT,shutdown)

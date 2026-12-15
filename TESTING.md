@@ -14,3 +14,6 @@ CI now tests the actual container remux binary with a synthetic MKV over FIFO an
 
 ## 0.2.2
 CI #5 confirmó Ubuntu 24.04/26.04: compilación, 11 pruebas Python, remux real sintético, red y escáner HIGH/CRITICAL correctos. La nueva versión fija las bases y añade prueba de daemon ADB con clave de solo lectura y empaquetado. No se declaran superadas las nuevas pruebas hasta verificar su ejecución. No hay prueba física de Shield, Safari ni latencia todavía.
+
+## 0.2.3
+La ejecución #6 pasó build, ADB con clave de solo lectura y remux, pero el test de red falló por ConnectionRefusedError en el destino de prueba; se añade espera explícita a ambos servidores simulados. CI comprueba HTTPS con certificado confiable y acceso LAN al puerto publicado. Resultados pendientes. Prueba física pendiente.

@@ -8,6 +8,10 @@ add rule inet shieldhub_guard forward_guard iifname "br-shieldhub" ct state esta
 add rule inet shieldhub_guard forward_guard iifname "br-shieldhub" ip daddr SHIELD_IPV4 tcp dport SHIELD_PORT ct state new counter accept
 add rule inet shieldhub_guard forward_guard iifname "br-shieldhub" counter drop
 add rule inet shieldhub_guard forward_guard oifname "br-shieldhub" ct state established counter accept
+add rule inet shieldhub_guard forward_guard iifname "LAN_IF" oifname "br-shieldhub" ip saddr LAN_CIDR tcp dport 8097 ct status dnat ct state new counter accept
 add rule inet shieldhub_guard forward_guard oifname "br-shieldhub" counter drop
 add rule inet shieldhub_guard input_guard iifname "br-shieldhub" ct state established counter accept
 add rule inet shieldhub_guard input_guard iifname "br-shieldhub" counter drop
+add rule inet shieldhub_guard input_guard ip daddr LAN_IP tcp dport HOST_PORT iifname "LAN_IF" ip saddr LAN_CIDR counter accept
+add rule inet shieldhub_guard input_guard ip daddr LAN_IP tcp dport HOST_PORT iifname "lo" counter accept
+add rule inet shieldhub_guard input_guard ip daddr LAN_IP tcp dport HOST_PORT counter drop

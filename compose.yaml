@@ -1,13 +1,13 @@
 services:
   shieldhub:
-    image: shieldhub:0.2.2
+    image: shieldhub:0.2.3
     pull_policy: never
     container_name: shieldhub-live
     # Managed by shieldhub.service AFTER firewall setup. Do not change to unless-stopped.
     restart: "no"
     init: true
     ports:
-      - "127.0.0.1:${HOST_PORT:-8097}:8097"
+      - "${LAN_IP:?Set LAN IP}:${HOST_PORT:-8097}:8097"
     environment:
       SHIELD: "${SHIELD:?Set private Shield address in .env}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set HTTPS origin in .env}"
@@ -21,6 +21,12 @@ services:
       - type: bind
         source: /srv/docker/shieldhub-live/password
         target: /run/shield-password
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/docker/shieldhub-live/tls
+        target: /run/shield-tls
         read_only: true
         bind:
           create_host_path: false
@@ -42,7 +48,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8097/health',timeout=3)"]
+      test: [CMD, python3, -c, "import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:8097/health',context=ssl._create_unverified_context(),timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

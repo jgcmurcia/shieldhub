@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 — HTTPS en LAN
+- Acceso directo por IP LAN:8097 con TLS obligatorio y CA privada local; sin Tailscale/Funnel.
+- Filtro de entrada por interfaz/subred y DNAT, protección del puerto en INPUT; aislamiento de salida intacto.
+- Prueba CI con espera de disponibilidad de los servicios simulados y verificación de entrada LAN.
+
 ## 0.2.2 — Candidato instalable privado
 - Runtime Ubuntu 24.04 LTS; las tres bases fijadas por digest observado en CI #5.
 - FFmpeg oficial del sistema. Inventario de dependencias y reporte Trivy completo.
