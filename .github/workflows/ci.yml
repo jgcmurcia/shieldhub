@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test-build-scan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18097/)" = 401
           curl -fsS -u "shield:$(cat "$secret")" http://127.0.0.1:18097/ > /dev/null
       - name: Generate SBOM
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: shieldhub:ci
           format: cyclonedx
@@ -52,7 +52,7 @@ jobs:
           name: shieldhub-sbom
           path: sbom.cdx.json
       - name: Security gate
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: shieldhub:ci
           format: table
