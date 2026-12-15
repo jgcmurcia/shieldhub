@@ -31,4 +31,4 @@ codecs=$(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 "$tmp/segm
 grep -q h264 <<<"$codecs"
 grep -q aac <<<"$codecs"
 # Explicitly record linked libraries and source version.
-docker run --rm --network none --entrypoint sh shieldhub:ci -c 'cat /usr/share/doc/shieldhub/ffmpeg-source-version; ldd /usr/local/bin/ffmpeg; ldd /opt/scrcpy/scrcpy; ffmpeg -version; /opt/scrcpy/scrcpy --version'
+docker run --rm --network none --entrypoint sh shieldhub:ci -c 'if test -f /usr/share/doc/shieldhub/ffmpeg-source-version; then cat /usr/share/doc/shieldhub/ffmpeg-source-version; else dpkg-query -W ffmpeg; fi; ldd "$(command -v ffmpeg)"; ldd /opt/scrcpy/scrcpy; ffmpeg -version; /opt/scrcpy/scrcpy --version'

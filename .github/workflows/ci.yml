@@ -14,6 +14,14 @@ jobs:
   test-build-scan:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - candidate: ubuntu-24.04
+            base: ubuntu:24.04
+          - candidate: ubuntu-26.04
+            base: ubuntu:26.04
     steps:
       - uses: actions/checkout@v4
       - name: Install test dependencies
@@ -26,7 +34,7 @@ jobs:
         run: |
           version="$(cat VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          docker build --pull --no-cache --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t shieldhub:ci -t "shieldhub:$version" .
+          docker build --pull --no-cache -f deploy/Dockerfile.ubuntu --build-arg RUNTIME_BASE='${{ matrix.base }}' --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t shieldhub:ci -t "shieldhub:$version" .
       - name: Container smoke test
         run: |
           set -e
@@ -53,8 +61,20 @@ jobs:
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
         with:
-          name: shieldhub-sbom
+          name: shieldhub-sbom-${{ matrix.candidate }}
           path: sbom.cdx.json
+      - name: Full vulnerability report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: shieldhub:ci
+          format: json
+          output: trivy-report.json
+          exit-code: '0'
+      - name: Upload full vulnerability report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-${{ matrix.candidate }}
+          path: trivy-report.json
       - name: Security gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -62,13 +82,3 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
-      - name: Export validated image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: docker save "shieldhub:$(cat VERSION)" | gzip > shieldhub-image.tar.gz
-      - name: Upload Docker image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: shieldhub-docker-amd64
-          path: shieldhub-image.tar.gz
-          retention-days: 14
