@@ -188,7 +188,7 @@ class MultiHandler(app.Handler):
             # Release arbiter before streaming. Base direct loop revalidates periodically.
             return self.direct_stream(*capture)
     def drop_hls(self,token):
-        if self.hub.hls_owner==accounts.token_hash(token).hex():
+        if token and self.hub.hls_owner==accounts.token_hash(token).hex():
             with self.hub.lock:
                 self.hub.leases.pop(self.hub.hls_client,None)
                 self.hub.hls_owner=None
