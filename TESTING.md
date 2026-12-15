@@ -8,3 +8,9 @@ Inspección visual previa: renderizado estático del HTML/CSS real en Chromium a
 
 ## 0.2.1
 Se añaden pruebas de limitación de autenticación y renderizado de reglas; CI incluye prueba de red real aislada en runner Linux. No se consideran superadas hasta observar el resultado del commit. El host del usuario no se ha modificado.
+
+## Experimental minimal runtime
+CI now tests the actual container remux binary with a synthetic MKV over FIFO and verifies H.264/AAC via ffprobe on the runner. Results are pending until the candidate CI completes. This still does not validate physical Shield capture.
+
+## 0.2.2
+CI #5 confirmó Ubuntu 24.04/26.04: compilación, 11 pruebas Python, remux real sintético, red y escáner HIGH/CRITICAL correctos. La nueva versión fija las bases y añade prueba de daemon ADB con clave de solo lectura y empaquetado. No se declaran superadas las nuevas pruebas hasta verificar su ejecución. No hay prueba física de Shield, Safari ni latencia todavía.

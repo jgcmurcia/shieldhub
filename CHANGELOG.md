@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — Candidato instalable privado
+- Runtime Ubuntu 24.04 LTS; las tres bases fijadas por digest observado en CI #5.
+- FFmpeg oficial del sistema. Inventario de dependencias y reporte Trivy completo.
+- Prueba de ADB con clave de solo lectura; filtro de entrada por reenvío al bridge dedicado.
+- Paquete de instalación con imagen exacta, fuentes, revisión y SHA-256, generado solo si pasan los controles.
+- No se declara versión estable: prueba física y revisión de binarios estáticos pendientes.
+
 ## 0.2.1 — Security hardening (experimental)
 - Dedicated bridge and explicit nftables egress allowlist; deny new host connections, no shared proxy network.
 - Systemd boot orchestration loads the firewall before starting the application; Docker restart policy disabled deliberately.

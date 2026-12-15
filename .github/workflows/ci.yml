@@ -39,6 +39,10 @@ jobs:
           curl -fsS http://127.0.0.1:18097/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18097/)" = 401
           curl -fsS -u "shield:$(cat "$secret")" http://127.0.0.1:18097/ > /dev/null
+      - name: Verify read-only ADB key
+        run: bash deploy/test-adb-key.sh
+      - name: Verify candidate container remux
+        run: bash deploy/test-container-remux.sh
       - name: Verify egress isolation
         run: bash deploy/test-network.sh
       - name: Generate SBOM
@@ -53,6 +57,18 @@ jobs:
         with:
           name: shieldhub-sbom
           path: sbom.cdx.json
+      - name: Full vulnerability report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: shieldhub:ci
+          format: json
+          output: trivy-report.json
+          exit-code: '0'
+      - name: Upload full vulnerability report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy
+          path: trivy-report.json
       - name: Security gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -60,13 +76,23 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           exit-code: '1'
-      - name: Export validated image
-        if: github.event_name != 'pull_request'
-        run: docker save "shieldhub:$(cat VERSION)" | gzip > shieldhub-image.tar.gz
-      - name: Upload Docker image
-        if: github.event_name != 'pull_request'
+      - name: Package exact audited image and deployment sources
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          version="$(cat VERSION)"
+          docker image inspect "shieldhub:$version" --format '{{.Id}}' > dist/IMAGE_ID
+          printf '%s\n' "$GITHUB_SHA" > dist/REVISION
+          git archive --format=tar.gz --output=dist/shieldhub-source.tar.gz HEAD
+          docker save "shieldhub:$version" | gzip > dist/shieldhub-image.tar.gz
+          cp sbom.cdx.json trivy-report.json dist/
+          (cd dist && sha256sum IMAGE_ID REVISION shieldhub-source.tar.gz shieldhub-image.tar.gz sbom.cdx.json trivy-report.json > SHA256SUMS)
+      - name: Upload audited deployment bundle
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: shieldhub-docker-amd64
-          path: shieldhub-image.tar.gz
-          retention-days: 14
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
