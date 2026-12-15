@@ -8,3 +8,6 @@ Inspección visual previa: renderizado estático del HTML/CSS real en Chromium a
 
 ## 0.2.1
 Se añaden pruebas de limitación de autenticación y renderizado de reglas; CI incluye prueba de red real aislada en runner Linux. No se consideran superadas hasta observar el resultado del commit. El host del usuario no se ha modificado.
+
+## Experimental minimal runtime
+CI now tests the actual container remux binary with a synthetic MKV over FIFO and verifies H.264/AAC via ffprobe on the runner. Results are pending until the candidate CI completes. This still does not validate physical Shield capture.

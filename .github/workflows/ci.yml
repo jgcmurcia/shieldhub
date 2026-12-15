@@ -1,7 +1,7 @@
 name: Shield Hub CI
 on:
   push:
-    branches: [main]
+    branches: [main, 'security/minimal-runtime']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -39,6 +39,8 @@ jobs:
           curl -fsS http://127.0.0.1:18097/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18097/)" = 401
           curl -fsS -u "shield:$(cat "$secret")" http://127.0.0.1:18097/ > /dev/null
+      - name: Verify candidate container remux
+        run: bash deploy/test-container-remux.sh
       - name: Verify egress isolation
         run: bash deploy/test-network.sh
       - name: Generate SBOM
@@ -61,10 +63,10 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: '1'
       - name: Export validated image
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: docker save "shieldhub:$(cat VERSION)" | gzip > shieldhub-image.tar.gz
       - name: Upload Docker image
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: shieldhub-docker-amd64
