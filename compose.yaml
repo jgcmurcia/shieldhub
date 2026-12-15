@@ -1,28 +1,55 @@
 services:
   shieldhub:
+    image: shieldhub:0.2.1
     build: .
     container_name: shieldhub-live
-    restart: unless-stopped
+    # Managed by shieldhub.service AFTER firewall setup. Do not change to unless-stopped.
+    restart: "no"
     init: true
     ports:
-      - "${BIND_IP:-127.0.0.1}:${HOST_PORT:-8097}:8097"
+      - "127.0.0.1:${HOST_PORT:-8097}:8097"
     environment:
       SHIELD: "${SHIELD:?Set private Shield address in .env}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Set HTTPS origin in .env}"
     volumes:
-      - /srv/docker/shieldhub-live/adb:/home/shield/.android
-      - /srv/docker/shieldhub-live/password:/run/shield-password:ro
+      - type: bind
+        source: /srv/docker/shieldhub-live/adb
+        target: /home/shield/.android
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/docker/shieldhub-live/password
+        target: /run/shield-password
+        read_only: true
+        bind:
+          create_host_path: false
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,uid=10001,gid=10001
       - /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700
     read_only: true
+    user: "10001:10001"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     cpus: 2
     mem_limit: 768m
     pids_limit: 128
+    dns: [192.0.2.1]
+    networks: [shield_private]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8097/health',timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
+networks:
+  shield_private:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: br-shieldhub
+      com.docker.network.bridge.enable_icc: "false"

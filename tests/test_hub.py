@@ -16,6 +16,10 @@ class TestHub(unittest.TestCase):
         self.assertEqual(self.req('GET','/health')[0],200)
         self.assertEqual(self.req('GET','/')[0],401)
         self.assertEqual(self.req('GET','/',headers=self.headers)[0],200)
+    def test_auth_rate(self):
+        for _ in range(20): self.assertEqual(self.req('GET','/')[0],401)
+        self.assertEqual(self.req('GET','/')[0],429)
+        self.assertEqual(self.req('GET','/',headers=self.headers)[0],200)
     def test_csrf(self): self.assertEqual(self.req('POST','/api/key',{'key':'up'},{**self.headers,'Origin':'https://evil.invalid'})[0],403)
     def test_injection(self):
         self.assertEqual(self.req('POST','/api/key',{'key':'up; id'},self.headers)[0],400)

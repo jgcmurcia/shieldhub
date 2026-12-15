@@ -1,0 +1,11 @@
+# Render SHIELD_IPV4 and SHIELD_PORT before loading. Atomic replace of OUR table only.
+add table inet shieldhub_guard
+delete table inet shieldhub_guard
+add table inet shieldhub_guard
+add chain inet shieldhub_guard forward_guard { type filter hook forward priority -10; policy accept; }
+add chain inet shieldhub_guard input_guard { type filter hook input priority -10; policy accept; }
+add rule inet shieldhub_guard forward_guard iifname "br-shieldhub" ct state established counter accept
+add rule inet shieldhub_guard forward_guard iifname "br-shieldhub" ip daddr SHIELD_IPV4 tcp dport SHIELD_PORT ct state new counter accept
+add rule inet shieldhub_guard forward_guard iifname "br-shieldhub" counter drop
+add rule inet shieldhub_guard input_guard iifname "br-shieldhub" ct state established counter accept
+add rule inet shieldhub_guard input_guard iifname "br-shieldhub" counter drop

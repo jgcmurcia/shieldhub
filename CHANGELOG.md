@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 — Security hardening (experimental)
+- Dedicated bridge and explicit nftables egress allowlist; deny new host connections, no shared proxy network.
+- Systemd boot orchestration loads the firewall before starting the application; Docker restart policy disabled deliberately.
+- Dedicated ADB key, read-only mounts, no automatic host path creation, loopback-only port, bounded request threads, auth throttling and bounded logs.
+- Restrict FFmpeg input to Matroska and local file/pipe protocols; refresh base packages. Strict security gate remains mandatory.
+
 ## 0.2.0
 - Nueva interfaz responsive inspirada en iOS: vídeo, mando, navegación fija, tema automático y áreas seguras.
 - HLS nativo y reproductor hls.js local, perfiles de calidad, sesiones compartidas, identificador único por captura, watchdog y limpieza.

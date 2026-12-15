@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install test dependencies
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg nftables
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
       - name: JavaScript syntax
@@ -26,7 +26,7 @@ jobs:
         run: |
           version="$(cat VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          docker build --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t shieldhub:ci -t "shieldhub:$version" .
+          docker build --pull --no-cache --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t shieldhub:ci -t "shieldhub:$version" .
       - name: Container smoke test
         run: |
           set -e
@@ -39,6 +39,8 @@ jobs:
           curl -fsS http://127.0.0.1:18097/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18097/)" = 401
           curl -fsS -u "shield:$(cat "$secret")" http://127.0.0.1:18097/ > /dev/null
+      - name: Verify egress isolation
+        run: bash deploy/test-network.sh
       - name: Generate SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

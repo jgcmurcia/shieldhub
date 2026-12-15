@@ -1,5 +1,5 @@
 """Private Shield live gateway. No user-controlled subprocess arguments."""
-import base64, hmac, ipaddress, json, os, re, secrets, signal, subprocess as sp, threading, time
+import base64, collections, hmac, ipaddress, json, os, re, secrets, signal, subprocess as sp, threading, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -29,13 +29,19 @@ def scrcpy_command(device, profile, fifo):
     return ['/opt/scrcpy/scrcpy','-s',device,'--video-codec=h264','--audio-codec=aac','--max-size='+str(size),'--max-fps='+str(fps),'--video-bit-rate='+bitrate,'--video-codec-options=i-frame-interval=1','--no-playback','--no-window','--no-control','--record-format=mkv','--record='+str(fifo)]
 
 def ffmpeg_command(fifo, folder):
-    return ['ffmpeg','-nostdin','-hide_banner','-loglevel','warning','-probesize','1000000','-analyzeduration','1000000','-i',str(fifo),'-map','0:v:0','-map','0:a:0?','-c','copy','-f','hls','-hls_time','2','-hls_list_size','5','-hls_delete_threshold','2','-hls_flags','delete_segments+omit_endlist+temp_file','-hls_segment_filename',str(folder/'seg%09d.ts'),str(folder/'live.m3u8')]
+    return ['ffmpeg','-nostdin','-hide_banner','-loglevel','warning','-probesize','1000000','-analyzeduration','1000000','-protocol_whitelist','file,pipe','-f','matroska','-i',str(fifo),'-map','0:v:0','-map','0:a:0?','-c','copy','-f','hls','-hls_time','2','-hls_list_size','5','-hls_delete_threshold','2','-hls_flags','delete_segments+omit_endlist+temp_file','-hls_segment_filename',str(folder/'seg%09d.ts'),str(folder/'live.m3u8')]
 
 class Hub:
     def __init__(self, device, origin, password):
         self.device=device_address(device); self.origin=origin_address(origin)
         if len(password)<24: raise ValueError('Password too short')
-        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.generation=None; self.state='idle'; self.error=''; self.lastkey=0
+        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.generation=None; self.state='idle'; self.error=''; self.lastkey=0; self.failures=collections.deque(); self.auth_lock=threading.Lock()
+    def auth_limited(self):
+        now=time.monotonic()
+        with self.auth_lock:
+            while self.failures and now-self.failures[0]>60: self.failures.popleft()
+            if len(self.failures)>=20: return True
+            self.failures.append(now); return False
     def adb(self,*args): return sp.run(['adb',*args],timeout=8,stdout=sp.PIPE,stderr=sp.STDOUT)
     def connect(self):
         self.adb('connect',self.device)
@@ -101,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
     def json(self,status,obj): return self.reply(status,json.dumps(obj,ensure_ascii=False).encode(),'application/json; charset=utf-8')
     def authorized(self):
         if hmac.compare_digest(self.headers.get('Authorization','').encode(),self.hub.auth.encode()): return True
+        if self.hub.auth_limited():
+            self.reply(429,b'Too many failed attempts',extra=('Retry-After','60')); return False
         self.reply(401,b'Authentication required',extra=('WWW-Authenticate','Basic realm="Shield Hub", charset="UTF-8"')); return False
     def do_GET(self):
         path=urlsplit(self.path).path
@@ -120,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404)
     def do_POST(self):
         if not self.authorized(): return
+        if self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length',[]))!=1: return self.reply(400)
         if self.headers.get('Origin')!=self.hub.origin or self.headers.get('X-Shield-Control')!='1': return self.reply(403)
         try:
             length=int(self.headers.get('Content-Length','0'))
@@ -148,9 +157,19 @@ class Handler(BaseHTTPRequestHandler):
             finally: self.hub.control.release()
         self.reply(404)
 
+class BoundedServer(ThreadingHTTPServer):
+    slots=threading.BoundedSemaphore(24)
+    def process_request(self,request,address):
+        if not self.slots.acquire(blocking=False): self.shutdown_request(request); return
+        try: super().process_request(request,address)
+        except BaseException: self.slots.release(); raise
+    def process_request_thread(self,request,address):
+        try: super().process_request_thread(request,address)
+        finally: self.slots.release()
+
 if __name__=='__main__':
     hub=Hub(os.environ['SHIELD'],os.environ['PUBLIC_ORIGIN'],Path('/run/shield-password').read_text().strip())
-    server=ThreadingHTTPServer(('0.0.0.0',8097),Handler); server.hub=hub
+    server=BoundedServer(('0.0.0.0',8097),Handler); server.hub=hub
     thread=threading.Thread(target=hub.worker); thread.start()
     def shutdown(*_): hub.stop.set(); threading.Thread(target=server.shutdown,daemon=True).start()
     signal.signal(signal.SIGTERM,shutdown); signal.signal(signal.SIGINT,shutdown)
