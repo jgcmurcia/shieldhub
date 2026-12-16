@@ -34,3 +34,5 @@ Pruebas automatizadas de fan-out con fuente simulada, configuración y keyframe 
 Pruebas HTTP con ADB simulado de cesión, expiración, prioridad, revocación, heartbeat, sesiones nuevas, recuperación y separación de funciones especiales; modo privado persistente, transición de generaciones HLS, bloqueo de administradores, limpieza de directo y expulsión individual con otros espectadores activos. Comprobar playlists con segmentos relativos a las URLs por reproducción. Pendientes CI y pruebas físicas.
 
 Validación local alpha.4: pruebas unittest (incluido FFmpeg sintético) y migración de SQLite y sintaxis de los cinco JavaScript correcta. Se intentó un smoke test Chromium de la nueva interfaz, pero el ejecutable del navegador no está instalado en este entorno; no se declara válida la interacción visual real.
+
+Alpha.4 CI #30: Python/JS passed; Docker build failed downloading four Ubuntu Python 3.12 packages with HTTP 404. Added bounded fresh-index APT retry for both image stages. Mock tests verify recovery, three-attempt failure, and refusal to continue after index update failure. The exact image still requires full CI and the unchanged security gate.

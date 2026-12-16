@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.4.0-alpha.4 — Temporary control and privacy
+- Docker build retries transient APT failures with fresh signed indexes (three bounded attempts). A persistent failure still prevents publication.
 - Session-bound, expiring ordinary-remote delegation between present permitted users; priority and special commands stay protected.
 - Persistent owner-only private mode, invalidating every playback generation at both transitions.
 - Scoped individual viewer management; per-playback authenticated HLS routes and explicit join vs renewal. Kicking one viewer does not revoke the account or interrupt the others.
