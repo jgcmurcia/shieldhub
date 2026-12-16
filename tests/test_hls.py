@@ -20,6 +20,16 @@ class HLS(unittest.TestCase):
             finally:
                 app.terminate(producer);app.terminate(consumer)
 
+    def test_video_only_remux_drops_audio_even_if_input_contains_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d); source=folder/'source.mkv'
+            sp.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=160x90:rate=25','-f','lavfi','-i','sine=frequency=440','-t','4','-c:v','libx264','-preset','ultrafast','-g','25','-c:a','aac',str(source)],check=True,timeout=20)
+            sp.run(app.ffmpeg_command(source,folder,False),check=True,timeout=20)
+            segment=next(folder.glob('seg*.ts'))
+            codecs=sp.check_output(['ffprobe','-v','error','-show_entries','stream=codec_name','-of','csv=p=0',str(segment)]).decode()
+            self.assertIn('h264',codecs)
+            self.assertNotIn('aac',codecs)
+
     def test_segments_before_producer_exits(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d); fifo=folder/'stream.mkv'; os.mkfifo(fifo)

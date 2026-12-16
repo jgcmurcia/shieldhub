@@ -79,10 +79,11 @@ class ShieldDirect {
     if(kind===6){this.audioStatus('Solo vídeo');this.notice(new TextDecoder().decode(data));return}
     if(kind===9)throw Error(new TextDecoder().decode(data));
   }
-  async run(profile,audio){
+  async run(profile,audio,joined){
     try{
       const r=await fetch('/api/direct',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Shield-Control':'1'},body:JSON.stringify({profile,audio}),signal:this.abort.signal});
       if(!r.ok){let msg='Error '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}
+      if(joined)joined(r.headers.get('X-Shield-Profile')||profile,r.headers.get('X-Shield-Audio')||audio);
       const reader=r.body.getReader();let header=new Uint8Array(13), hp=0, payload=null, pp=0, kind=0, ts=0;
       try{
         while(!this.closed){

@@ -12,6 +12,8 @@
 
 # Shield Hub
 
+> **Rama de pruebas: 0.4.0-alpha.3** — captura compartida y cuentas locales; consulta [instalación y límites de la alpha](docs/PREVIEW.md). Las instrucciones estables de abajo describen la serie 0.3.
+
 **Tu televisión, tu red, tus reglas.** Centro de control privado para NVIDIA Shield TV desde el navegador. Visualiza y controla el dispositivo en tu red local, sin intermediarios multimedia externos ni cuenta en la nube obligatoria.
 
 > **Versión actual 0.3.1 — pruebas privadas en LAN.** El modo directo se ha probado en hardware NVIDIA Shield con Brave y el perfil solicitado de 1080p/60. No se han medido formalmente latencia, FPS reales ni sincronización audiovisual. No exponer a Internet.

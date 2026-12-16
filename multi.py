@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import accounts
 import app
+import direct
 
 COOKIE='__Host-shieldhub'
 STATIC_PUBLIC={'/login.js':('login.js','application/javascript'),
@@ -27,8 +28,51 @@ class MultiHub(app.Hub):
         self.kdf=threading.BoundedSemaphore(2)
         self.attempts=collections.deque()
         self.attempt_lock=threading.Lock()
-        self.hls_owner=None
-        self.hls_client=None
+        self.hls_clients={}  # namespaced lease -> session token; memory only
+        self.shared=None
+    def active(self):
+        with self.lock:
+            super().active()
+            required={'view'} if self.audio_mode=='off' else {'view','audio'}
+            for key,token in tuple(self.hls_clients.items()):
+                try: user=self.store.session(token) if key in self.leases else None
+                except sqlite3.Error: user=None
+                if not user or not required<=set(user['permissions']):
+                    self.leases.pop(key,None)
+                    self.hls_clients.pop(key,None)
+            return bool(self.leases)
+
+    def capture_status(self):
+        with self.lock:
+            if self.shared:
+                return {'transport':'direct','profile':self.shared.profile_name,
+                        'audio':self.shared.mode,'viewers':self.shared.count()}
+            if self.active():
+                return {'transport':'hls','profile':self.profile,'audio':self.audio_mode,
+                        'viewers':len(self.leases)}
+            return None
+
+    def join_direct(self,profile,mode,can_quality):
+        with self.lock:
+            if self.shared:
+                sub=self.shared.subscribe(mode!='off' and self.shared.mode!='off')
+                if not sub: return None
+                return self.shared,sub
+            if profile!='1080-60' and not can_quality: raise PermissionError()
+            if self.active() or not self.capture_lock.acquire(False): return None
+            capture=None
+            try:
+                capture=direct.SharedCapture(self,app.PROFILES[profile],mode)
+                capture.profile_name=profile
+                sub=capture.subscribe(mode!='off')
+                self.shared=capture
+                threading.Thread(target=capture.serve,daemon=True).start()
+                return capture,sub
+            except BaseException:
+                self.shared=None
+                self.capture_lock.release()
+                raise
+
     def permit_attempt(self):
         now=time.monotonic()
         with self.attempt_lock:
@@ -74,7 +118,8 @@ class MultiHandler(app.Handler):
                 # A read-only status call does not refresh control presence.
                 controller=self.hub.store.controller()
                 return self.json(200,{'user':user,'controller':controller and {'id':controller['id'],'name':controller['name'],'priority':controller['priority']},
-                    'controls':{p:self.hub.store.can_control(self.token(),p) for p in ('control','wake','power','quality')}})
+                    'controls':{p:self.hub.store.can_control(self.token(),p) for p in ('control','wake','power','quality')},
+                    'capture':self.hub.capture_status() if 'view' in user['permissions'] else None})
         if path=='/api/users':
             try:return self.json(200,{'users':self.hub.store.list_users(self.token()),'roles':{r:sorted(accounts.CEILINGS[r]) for r in accounts.ROLES if accounts.ROLES[r]<user['priority']},'defaults':{r:sorted(accounts.DEFAULTS[r]) for r in accounts.ROLES}})
             except PermissionError:return self.error(403,'Sin permiso')
@@ -82,12 +127,29 @@ class MultiHandler(app.Handler):
             try:return self.json(200,{'sessions':self.hub.store.sessions(self.token())})
             except PermissionError:return self.error(401,'Sesión no válida')
         if path=='/api/status' or path.startswith('/media/'):
-            # No HLS audio leakage to view-only accounts. HLS belongs to one session.
-            with self.hub.arbiter:
-                if not {'view','audio'}<=set(user['permissions']) or self.hub.hls_owner!=self.token_id() or not self.hub.active():
-                    return self.error(403,'Sin acceso a esta captura')
-                return super().do_GET()
+            return self.hls_media(path)
         return super().do_GET()
+
+    def hls_media(self,path):
+        # Authorize each read, including the generation's actual configuration.
+        # Do not hold global locks while writing to a slow client.
+        with self.hub.arbiter,self.hub.lock:
+            user=self.actor()
+            active=self.hub.active()
+            required={'view'} if self.hub.audio_mode=='off' else {'view','audio'}
+            if not user or not active or not required<=set(user['permissions']) or self.token() not in self.hub.hls_clients.values():
+                return self.error(403,'Sin acceso a esta captura')
+            if path=='/api/status': return self.json(200,self.hub.status())
+            m=re.fullmatch(r'/media/([0-9a-f]{16})/(live\.m3u8|seg\d{9}\.ts)',path)
+            if not m or m[1]!=self.hub.generation or self.hub.generation_config!=(self.hub.profile,self.hub.audio_mode):
+                return self.reply(404)
+            limit=65536 if m[2].endswith('m3u8') else 16*1024*1024
+            try:
+                with (app.ROOT/m[1]/m[2]).open('rb') as f:data=f.read(limit+1)
+            except FileNotFoundError:return self.reply(404)
+            if len(data)>limit:return self.reply(503)
+        return self.reply(200,data,'application/vnd.apple.mpegurl' if m[2].endswith('m3u8') else 'video/mp2t')
+
     def token_id(self):
         return accounts.token_hash(self.token()).hex()
     def body(self):
@@ -118,6 +180,7 @@ class MultiHandler(app.Handler):
                     token=self.hub.store.login(b.get('name'),b.get('password'))
                     if not token:return self.error(401,'Usuario o contraseña incorrectos')
                     self.hub.store.logout(self.token())
+                    self.drop_hls(self.token())
                     return self.json_cookie(200,{'ok':True},token)
             finally:self.hub.kdf.release()
         if not self.actor():return self.error(401,'Inicia sesión')
@@ -172,12 +235,10 @@ class MultiHandler(app.Handler):
                     profile=b.get('profile'); mode=b.get('audio')
                     if not isinstance(profile,str) or profile not in app.PROFILES or not isinstance(mode,str) or mode not in app.AUDIO_MODES:return self.reply(400)
                     if 'view' not in perms or (mode!='off' and 'audio' not in perms):raise PermissionError()
-                    # Non-controller may start a capture at the default profile, not change global quality.
-                    if profile!='1080-60' and not self.hub.store.can_control(token,'quality'):raise PermissionError()
-                    if self.hub.active() or not self.hub.capture_lock.acquire(False):return self.error(409,'Otra captura está activa')
                     self.direct_token=token
-                    self.direct_audio=mode!='off'
-                    capture=(profile,mode)
+                    capture=self.hub.join_direct(profile,mode,self.hub.store.can_control(token,'quality'))
+                    if not capture:return self.error(409,'Captura ocupada, cerrándose o límite de espectadores. Usa el motor activo.')
+                    self.direct_audio=capture[1].audio
                 elif self.path in ('/api/lease','/api/stop'):
                     return self.hls(b,user)
                 else:return self.reply(404)
@@ -186,38 +247,85 @@ class MultiHandler(app.Handler):
         except (OSError,app.sp.TimeoutExpired):return self.error(503,'Operación no disponible')
         if capture:
             # Release arbiter before streaming. Base direct loop revalidates periodically.
-            return self.direct_stream(*capture)
+            return self.shared_stream(*capture)
     def drop_hls(self,token):
-        if token and self.hub.hls_owner==accounts.token_hash(token).hex():
-            with self.hub.lock:
-                self.hub.leases.pop(self.hub.hls_client,None)
-                self.hub.hls_owner=None
-                self.hub.hls_client=None
+        with self.hub.lock:
+            for key,value in tuple(self.hub.hls_clients.items()):
+                if value==token:
+                    self.hub.leases.pop(key,None)
+                    self.hub.hls_clients.pop(key,None)
+
     def hls(self,b,user):
-        if not {'view','audio'}<=set(user['permissions']):raise PermissionError()
         client=b.get('client');profile=b.get('profile');mode=b.get('audio')
         if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{32}',client) or (profile is not None and (not isinstance(profile,str) or profile not in app.PROFILES)) or (mode is not None and (not isinstance(mode,str) or mode not in app.AUDIO_MODES)):return self.reply(400)
-        owner=self.token_id()
-        namespaced=hashlib.sha256((owner+client).encode()).hexdigest()
+        namespaced=hashlib.sha256((self.token_id()+client).encode()).hexdigest()
         with self.hub.lock:
             busy=self.hub.active()
+            existing=namespaced in self.hub.leases
             if self.path=='/api/stop':
-                if self.hub.hls_owner==owner and self.hub.hls_client==namespaced:self.drop_hls(self.token())
+                self.hub.leases.pop(namespaced,None)
+                self.hub.hls_clients.pop(namespaced,None)
                 return self.json(200,{'ok':True})
-            if busy and (self.hub.hls_owner!=owner or self.hub.hls_client!=namespaced):return self.error(409,'Otra captura está activa')
+            perms=set(user['permissions'])
+            if 'view' not in perms or (mode and mode!='off' and 'audio' not in perms):raise PermissionError()
             if not busy:
-                if not self.hub.capture_lock.acquire(False):return self.error(409,'Otra captura está activa')
+                if not self.hub.capture_lock.acquire(False):return self.error(409,'Otra captura está activa o cerrándose. Usa el motor activo.')
                 self.hub.capture_lock.release()
                 profile=profile or '1080-60'
                 mode=mode or 'off'
-            if (not busy and profile!='1080-60' or busy and (profile and profile!=self.hub.profile or mode and mode!=self.hub.audio_mode)) and not self.hub.store.can_control(self.token(),'quality'):
+            elif not existing:
+                # A new viewer adopts the existing profile, not their local preference.
+                if len(self.hub.leases)>=direct.MAX_VIEWERS:return self.error(409,'Límite de espectadores')
+                if self.hub.audio_mode!='off' and 'audio' not in perms:raise PermissionError()
+                if mode=='off' and self.hub.audio_mode!='off':
+                    return self.error(409,'La captura HLS actual incluye audio. Selecciona su modo de audio para unirte.')
+                profile=self.hub.profile;mode=self.hub.audio_mode
+            else:
+                profile=profile or self.hub.profile
+                mode=mode or self.hub.audio_mode
+            if mode!='off' and 'audio' not in perms:raise PermissionError()
+            change=(profile!=self.hub.profile or mode!=self.hub.audio_mode)
+            if (not busy and profile!='1080-60' or existing and change) and not self.hub.store.can_control(self.token(),'quality'):
                 raise PermissionError()
-            if not self.hub.lease(namespaced,profile,mode):return self.error(409,'Otra captura está activa')
-            self.hub.hls_owner=owner;self.hub.hls_client=namespaced
-            return self.json(200,self.hub.status())
+            if not self.hub.lease(namespaced,profile,mode):
+                return self.error(409,'La configuración se mantiene mientras otros espectadores están conectados.')
+            self.hub.hls_clients[namespaced]=self.token()
+            return self.json(200,{**self.hub.status(),'viewers':len(self.hub.leases)})
+
     def stream_allowed(self):
-        user=self.hub.store.session(self.direct_token)
+        try:user=self.hub.store.session(self.direct_token)
+        except sqlite3.Error:return False
         return bool(user and 'view' in user['permissions'] and (not self.direct_audio or 'audio' in user['permissions']))
+
+    def shared_stream(self,capture,sub):
+        try:
+            if not self.stream_allowed():return self.error(403,'Sin permiso')
+            self.close_connection=True
+            self.connection.settimeout(3)
+            self.send_response(200)
+            self.send_header('Content-Type','application/octet-stream')
+            self.send_header('Cache-Control','no-store, no-transform')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('X-Frame-Options','DENY')
+            self.send_header('X-Shield-Profile',capture.profile_name)
+            self.send_header('X-Shield-Audio',capture.mode if sub.audio else 'off')
+            self.send_header('Connection','close')
+            self.end_headers()
+            next_auth=0
+            while not sub.closed.is_set() and not self.hub.stop.is_set():
+                now=time.monotonic()
+                if now>=next_auth:
+                    if not self.stream_allowed():break
+                    next_auth=now+1
+                try:kind,ts,data=sub.get(timeout=.5)
+                except direct.queue.Empty:
+                    if capture.stop.is_set() or sub.closed.is_set():break
+                    kind,ts,data=direct.HEARTBEAT,0,b''
+                if sub.closed.is_set():break
+                self.wfile.write(direct.pack(kind,ts,data))
+                if kind==direct.ERROR:break
+        except (BrokenPipeError,ConnectionResetError,ssl.SSLEOFError,ssl.SSLZeroReturnError,TimeoutError):pass
+        finally:capture.unsubscribe(sub)
 
 def main():
     os.umask(0o077)

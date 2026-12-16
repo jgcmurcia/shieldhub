@@ -26,3 +26,6 @@ Directo: fixtures de framing de scrcpy 4.1 (incluido session metadata), audio, v
 
 ## 0.3.1
 Prueba automatizada del comando Wake 224 y controles HTML. Pruebas visuales pendientes en Brave escritorio, móvil vertical/horizontal y pantalla completa. Confirmar despertar desde reposo real, conservación de preferencias y ausencia de regresiones en directo 1080p/60. El comando Wake requiere ADB accesible y no confirma por sí solo el estado de pantalla.
+
+## 0.4.0-alpha.3
+Pruebas automatizadas de fan-out con fuente simulada, configuración y keyframe para nuevas conexiones, aislamiento de espectadores lentos, límites, filtrado AAC, control de acceso a segmentos, expiración/stop de leases, revocación durante directo, exclusión de motores y limpieza al salir el último. Remux sintético FFmpeg verifica que el modo sin audio excluye AAC incluso con fuente audiovisual. Pendiente CI de imagen, prueba física con varios navegadores y medición de rendimiento.

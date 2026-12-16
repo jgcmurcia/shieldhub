@@ -1,7 +1,7 @@
 """Direct scrcpy 4.1 packet transport over authenticated HTTPS.
 No recorder, FFmpeg or additional exposed ports. One capture at a time.
 """
-import queue, secrets, socket, struct, subprocess as sp, threading, time
+import collections, queue, secrets, socket, struct, subprocess as sp, threading, time
 
 SESSION=1<<63
 CONFIG=1<<62
@@ -124,3 +124,126 @@ class DirectCapture:
         if self.port:
             try: self.hub.adb('-s',self.hub.device,'forward','--remove','tcp:'+str(self.port))
             except (OSError,sp.TimeoutExpired): pass
+
+# Shared preview: a fixed number of isolated, bounded subscriber queues.
+MAX_VIEWERS=8
+SUBSCRIBER_BYTES=8*1024*1024
+SUBSCRIBER_PACKETS=64
+
+class Subscriber:
+    def __init__(self,audio):
+        self.audio=audio
+        self.closed=threading.Event()
+        self.condition=threading.Condition()
+        self.queue=collections.deque()
+        self.bytes=0
+        self.wait_key=True
+
+    def close(self):
+        with self.condition:
+            self.closed.set()
+            self.queue.clear()
+            self.bytes=0
+            self.condition.notify_all()
+
+    def offer(self,packet):
+        kind,_,data=packet
+        if not self.audio and kind in (AUDIO_CONFIG,AUDIO_DATA,NOTICE): return True
+        if kind==VIDEO_CONFIG: self.wait_key=True
+        if kind==VIDEO_DELTA and self.wait_key: return True
+        if kind==VIDEO_KEY: self.wait_key=False
+        with self.condition:
+            if self.closed.is_set(): return False
+            if len(self.queue)>=SUBSCRIBER_PACKETS or self.bytes+len(data)>SUBSCRIBER_BYTES:
+                self.close()
+                return False
+            self.queue.append(packet)
+            self.bytes+=len(data)
+            self.condition.notify()
+            return True
+
+    def get(self,timeout=1):
+        with self.condition:
+            self.condition.wait_for(lambda:self.queue or self.closed.is_set(),timeout)
+            if not self.queue: raise queue.Empty()
+            packet=self.queue.popleft()
+            self.bytes-=len(packet[2])
+            return packet
+
+class SharedCapture(DirectCapture):
+    """One scrcpy process, independent viewers; no disk and no unbounded GOP."""
+    def __init__(self,hub,profile,mode):
+        super().__init__(hub,profile,mode)
+        self.guard=threading.RLock()
+        self.subscribers=set()
+        self.config={}
+        self.last_key=None
+        self.key_is_current=False
+        self.audio_notice=None
+        self.failed=False
+
+    def subscribe(self,audio):
+        with self.guard:
+            if self.stop.is_set() or self.failed or len(self.subscribers)>=MAX_VIEWERS: return None
+            sub=Subscriber(audio)
+            for kind in (SIZE,VIDEO_CONFIG,AUDIO_CONFIG):
+                if kind in self.config: sub.offer(self.config[kind])
+            if self.audio_notice: sub.offer(self.audio_notice)
+            if self.last_key is not None:
+                # A cached IDR can show a still picture instantly. Never send
+                # live dependent frames until a fresh IDR if deltas were missed.
+                sub.offer(self.last_key)
+                sub.wait_key=not self.key_is_current
+            if sub.closed.is_set(): return None
+            self.subscribers.add(sub)
+            return sub
+
+    def unsubscribe(self,sub):
+        with self.guard:
+            sub.close()
+            self.subscribers.discard(sub)
+            if not self.subscribers: self.stop.set()
+
+    def count(self):
+        with self.guard: return len(self.subscribers)
+
+    def put(self,kind,ts=0,data=b''):
+        packet=(kind,ts,data)
+        with self.guard:
+            if self.stop.is_set() or self.failed: return
+            if kind in (SIZE,VIDEO_CONFIG,AUDIO_CONFIG):
+                self.config[kind]=packet
+                if kind in (SIZE,VIDEO_CONFIG):
+                    self.last_key=None
+                    self.key_is_current=False
+            elif kind==VIDEO_KEY:
+                self.last_key=packet
+                self.key_is_current=True
+            elif kind==VIDEO_DELTA:
+                self.key_is_current=False
+            elif kind==NOTICE:
+                self.audio_notice=packet
+            elif kind==ERROR:
+                self.failed=True
+            for sub in tuple(self.subscribers):
+                if not sub.offer(packet): self.subscribers.discard(sub)
+            if not self.subscribers: self.stop.set()
+
+    def serve(self):
+        try:
+            self.start()
+            while not self.stop.wait(.5) and not self.hub.stop.is_set():
+                if self.failed or self.proc.poll() is not None: break
+            if not self.stop.is_set() and not self.hub.stop.is_set() and not self.failed:
+                self.put(ERROR,0,b'Captura finalizada; vuelve a conectar.')
+        except (OSError,RuntimeError,sp.TimeoutExpired) as e:
+            self.put(ERROR,0,str(e).encode()[:300])
+        finally:
+            # Handler drains the terminal ERROR (if any), then exits. Only
+            # this worker may close scrcpy and release the global capture slot.
+            self.stop.set()
+            try: self.close()
+            finally:
+                with self.hub.lock:
+                    if self.hub.shared is self: self.hub.shared=None
+                    self.hub.capture_lock.release()

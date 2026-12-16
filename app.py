@@ -30,14 +30,14 @@ def scrcpy_command(device, profile, fifo, audio=True):
     size,fps,bitrate=PROFILES[profile]
     return ['/opt/scrcpy/scrcpy','-s',device,'--video-codec=h264',('--audio-codec=aac' if audio else '--no-audio'),'--max-size='+str(size),'--max-fps='+str(fps),'--video-bit-rate='+bitrate,'--video-codec-options=i-frame-interval=1','--no-playback','--no-window','--no-control','--record-format=mkv','--record='+str(fifo)]
 
-def ffmpeg_command(fifo, folder):
-    return ['ffmpeg','-nostdin','-hide_banner','-loglevel','warning','-probesize','1000000','-analyzeduration','1000000','-protocol_whitelist','file,pipe','-f','matroska','-i',str(fifo),'-map','0:v:0','-map','0:a:0?','-c','copy','-f','hls','-hls_time','2','-hls_list_size','5','-hls_delete_threshold','2','-hls_flags','delete_segments+omit_endlist+temp_file','-hls_segment_filename',str(folder/'seg%09d.ts'),str(folder/'live.m3u8')]
+def ffmpeg_command(fifo, folder, audio=True):
+    return ['ffmpeg','-nostdin','-hide_banner','-loglevel','warning','-probesize','1000000','-analyzeduration','1000000','-protocol_whitelist','file,pipe','-f','matroska','-i',str(fifo),'-map','0:v:0',*(['-map','0:a:0?'] if audio else ['-an']),'-c','copy','-f','hls','-hls_time','2','-hls_list_size','5','-hls_delete_threshold','2','-hls_flags','delete_segments+omit_endlist+temp_file','-hls_segment_filename',str(folder/'seg%09d.ts'),str(folder/'live.m3u8')]
 
 class Hub:
     def __init__(self, device, origin, password):
         self.device=device_address(device); self.origin=origin_address(origin)
         if len(password)<24: raise ValueError('Password too short')
-        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.capture_lock=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.audio_mode='auto'; self.audio_actual=None; self.generation=None; self.state='idle'; self.error=''; self.lastkey=0; self.failures=collections.deque(); self.auth_lock=threading.Lock()
+        self.auth='Basic '+base64.b64encode(('shield:'+password).encode()).decode(); self.lock=threading.RLock(); self.control=threading.Lock(); self.capture_lock=threading.Lock(); self.stop=threading.Event(); self.leases={}; self.profile='720'; self.audio_mode='auto'; self.audio_actual=None; self.generation=None; self.generation_config=None; self.state='idle'; self.error=''; self.lastkey=0; self.failures=collections.deque(); self.auth_lock=threading.Lock()
     def auth_limited(self):
         now=time.monotonic()
         with self.auth_lock:
@@ -63,7 +63,7 @@ class Hub:
             self.leases[client]=time.monotonic(); return True
     def status(self):
         with self.lock:
-            ready=bool(self.generation and (ROOT/self.generation/'live.m3u8').is_file())
+            ready=bool(self.generation and self.generation_config==(self.profile,self.audio_mode) and (ROOT/self.generation/'live.m3u8').is_file())
             return dict(state='live' if ready and self.state=='starting' else self.state, error=self.error, profile=self.profile, audio_mode=self.audio_mode, audio_actual=self.audio_actual, stream=f'/media/{self.generation}/live.m3u8' if ready else None)
     def worker(self):
         fallback=False; last_config=None; failures=0
@@ -87,8 +87,8 @@ class Hub:
                 if not self.connect():
                     retry=8; raise RuntimeError('ADB no autorizado o Shield desconectada')
                 folder=ROOT/generation; folder.mkdir(mode=0o700); fifo=folder/'stream.mkv'; os.mkfifo(fifo,0o600)
-                with self.lock: self.generation=generation
-                b=sp.Popen(ffmpeg_command(fifo,folder)); a=sp.Popen(scrcpy_command(self.device,profile,fifo,audio))
+                with self.lock: self.generation=generation; self.generation_config=config
+                b=sp.Popen(ffmpeg_command(fifo,folder,audio)); a=sp.Popen(scrcpy_command(self.device,profile,fifo,audio))
                 print(f'Capture: start profile={profile} audio={self.audio_actual}',flush=True)
                 started=time.monotonic(); last_progress=started; previous=None
                 while not self.stop.wait(.5) and self.active() and (self.profile,self.audio_mode)==config:
@@ -112,7 +112,7 @@ class Hub:
                 if not fallback: retry=max(retry,min(15,2*failures))
             finally:
                 terminate(a); terminate(b)
-                with self.lock: self.generation=None
+                with self.lock: self.generation=None; self.generation_config=None
                 try:
                     if folder and folder.exists():
                         for f in folder.iterdir(): f.unlink(missing_ok=True)

@@ -19,12 +19,18 @@ async function accountRefresh(){
   $('usersSection').hidden=!identity.permissions.includes('manage_users');
   for(const b of document.querySelectorAll('[data-key]'))b.disabled=!s.controls[['power','sleep'].includes(b.dataset.key)?'power':'control'];
   $('wake').disabled=!s.controls.wake;autoWake.disabled=!s.controls.wake;
-  quality.disabled=!s.controls.quality;
-  if(!s.controls.quality)quality.value='1080-60';
-  if(!identity.permissions.includes('audio')){audio.value='off';audio.disabled=true;transport.value='direct';transport.disabled=true}
-  else {audio.disabled=false;transport.disabled=false}
+  sharedCapture=s.capture;
+  $('viewerCount').textContent=sharedCapture?sharedCapture.viewers+' espectadores · '+(sharedCapture.transport==='direct'?'Directo':'HLS'):'Sin espectadores';
+  quality.disabled=!s.controls.quality||!!(sharedCapture&&(!active||sharedCapture.viewers>1));
+  if(!active&&sharedCapture)quality.value=sharedCapture.profile;
+  else if(!active&&!s.controls.quality)quality.value='1080-60';
+  if(!identity.permissions.includes('audio')){audio.value='off';audio.disabled=true}
+  else {audio.disabled=!!(active&&sharedCapture&&sharedCapture.transport==='hls'&&sharedCapture.viewers>1)}
+  transport.disabled=!!(sharedCapture&&!active);
+  if(!active&&sharedCapture)transport.value=sharedCapture.transport;
+  else if(!active&&!ShieldDirect.supported())transport.value='hls';
   if(!identity.permissions.includes('view')){if(active)stop();$('start').disabled=true}
-  else if(!active)$('start').disabled=false;
+  else if(!active&&!startBusy)$('start').disabled=false;
  }catch(e){if(!document.hidden)message(e.message)}finally{heartbeatBusy=false}
 }
 function drawPermissions(selected){

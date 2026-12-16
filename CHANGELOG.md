@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-alpha.3 — Shared capture preview
+- One scrcpy source shared by up to eight direct or HLS playback connections; independent bounded queues, codec/keyframe setup for late joins and slow viewer isolation.
+- Per-viewer direct audio filtering; authenticated HLS leases with video-only mode and generation isolation. Existing accounts, priority, LAN restrictions and dependencies preserved.
+- Viewer count and active-engine/profile adoption; stopping a viewer does not stop the rest. Physical multi-viewer/audio tests pending. Mixed engines and TV/web audio duplication remain unsupported.
+
+## 0.4.0-alpha.2 — Cookie-authenticated local accounts preview
+- Local accounts, roles, session cookies, priority control, permissions, revocation and account UI.
+
 ## 0.3.2 — Supply-chain hardening candidate
 - Node 24 GitHub actions pinned by commit SHA; no persisted checkout credentials.
 - Remove npm and Node build stage; official hls.js release archive verified before extracting the same-version bundle. OSV exact-version gate.
