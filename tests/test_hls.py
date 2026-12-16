@@ -14,6 +14,8 @@ class HLS(unittest.TestCase):
                 _,err=producer.communicate(timeout=20);self.assertEqual(producer.returncode,0,err.decode())
                 _,err=consumer.communicate(timeout=20);self.assertEqual(consumer.returncode,0,err.decode())
                 playlist=(folder/'live.m3u8').read_text();self.assertIn('#EXTINF:',playlist)
+                for line in playlist.splitlines():
+                    if line and not line.startswith('#'):self.assertRegex(line,r'^seg\d{9}\.ts$')
                 segment=next(folder.glob('seg*.ts'))
                 output=sp.check_output(['ffprobe','-v','error','-show_entries','stream=codec_name','-of','csv=p=0',str(segment)]).decode()
                 self.assertIn('h264',output);self.assertIn('aac',output)

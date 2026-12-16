@@ -29,3 +29,8 @@ Prueba automatizada del comando Wake 224 y controles HTML. Pruebas visuales pend
 
 ## 0.4.0-alpha.3
 Pruebas automatizadas de fan-out con fuente simulada, configuración y keyframe para nuevas conexiones, aislamiento de espectadores lentos, límites, filtrado AAC, control de acceso a segmentos, expiración/stop de leases, revocación durante directo, exclusión de motores y limpieza al salir el último. Remux sintético FFmpeg verifica que el modo sin audio excluye AAC incluso con fuente audiovisual. Pendiente CI de imagen, prueba física con varios navegadores y medición de rendimiento.
+
+## 0.4.0-alpha.4
+Pruebas HTTP con ADB simulado de cesión, expiración, prioridad, revocación, heartbeat, sesiones nuevas, recuperación y separación de funciones especiales; modo privado persistente, transición de generaciones HLS, bloqueo de administradores, limpieza de directo y expulsión individual con otros espectadores activos. Comprobar playlists con segmentos relativos a las URLs por reproducción. Pendientes CI y pruebas físicas.
+
+Validación local alpha.4: pruebas unittest (incluido FFmpeg sintético) y migración de SQLite y sintaxis de los cinco JavaScript correcta. Se intentó un smoke test Chromium de la nueva interfaz, pero el ejecutable del navegador no está instalado en este entorno; no se declara válida la interacción visual real.

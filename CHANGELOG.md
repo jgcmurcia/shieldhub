@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-alpha.4 — Temporary control and privacy
+- Session-bound, expiring ordinary-remote delegation between present permitted users; priority and special commands stay protected.
+- Persistent owner-only private mode, invalidating every playback generation at both transitions.
+- Scoped individual viewer management; per-playback authenticated HLS routes and explicit join vs renewal. Kicking one viewer does not revoke the account or interrupt the others.
+- Same dependencies, LAN restrictions and account volume. Physical verification pending.
+
 ## 0.4.0-alpha.3 — Shared capture preview
 - One scrcpy source shared by up to eight direct or HLS playback connections; independent bounded queues, codec/keyframe setup for late joins and slow viewer isolation.
 - Per-viewer direct audio filtering; authenticated HLS leases with video-only mode and generation isolation. Existing accounts, priority, LAN restrictions and dependencies preserved.

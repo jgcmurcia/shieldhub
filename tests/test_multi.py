@@ -59,7 +59,7 @@ class MultiHTTP(unittest.TestCase):
         self.assertEqual(self.request('POST','/api/users/create',user,family)[0],403)
         self.assertEqual(self.request('POST','/api/key',{'key':'up'},family)[0],403)
         self.assertEqual(self.request('POST','/api/direct',{'profile':'1080-60','audio':'aac'},family)[0],403)
-        self.assertEqual(self.request('POST','/api/lease',{'client':'a'*32,'audio':'off'},family)[0],200)
+        self.assertEqual(self.request('POST','/api/lease',{'client':'a'*32,'audio':'off','start':True},family)[0],200)
         self.assertEqual(self.request('POST','/api/stop',{'client':'a'*32},family)[0],200)
         self.assertEqual(self.request('GET','/media/'+'a'*16+'/live.m3u8',cookie=family)[0],403)
         with patch.object(self.hub,'connect',return_value=True),patch.object(self.hub,'adb',return_value=CompletedProcess([],0)) as adb:

@@ -44,3 +44,12 @@ class Accounts(unittest.TestCase):
         self.assertIsNone(self.store.session(self.owner,now=103))
         self.assertIsNone(self.store.controller(now=103))
         self.assertFalse(self.store.can_control(guest,now=103))
+    def test_existing_database_migrates_without_losing_users_or_sessions(self):
+        uid=self.store.create_user(self.owner,'family','family-password-long','user',now=101)
+        user=self.store.login('family','family-password-long',now=102)
+        # Reproduce alpha.3 schema: private-mode table did not yet exist.
+        with self.store.db() as c:c.execute('DROP TABLE privacy')
+        migrated=accounts.Store(self.store.directory)
+        self.assertFalse(migrated.private())
+        self.assertEqual(migrated.session(user,now=103)['id'],uid)
+        self.assertEqual(migrated.session(self.owner,now=103)['role'],'owner')

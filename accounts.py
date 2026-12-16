@@ -84,6 +84,11 @@ class Store:
                 seen REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+            CREATE TABLE IF NOT EXISTS privacy (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
+            );
+            INSERT OR IGNORE INTO privacy VALUES(1,0);
             """)
     @contextlib.contextmanager
     def db(self):
@@ -196,6 +201,40 @@ class Store:
             user=self._session(c,token,now)
             controller=self._controller(c,now)
             return bool(user and controller and user['id']==controller['id'] and permission in self.perms(user))
+
+    def private(self):
+        with self.db() as c:
+            return bool(c.execute('SELECT enabled FROM privacy WHERE singleton=1').fetchone()[0])
+
+    def set_private(self,token,enabled):
+        if type(enabled) is not bool: raise ValueError('Invalid privacy mode')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            actor=self._session(c,token,time.time())
+            if not actor or actor['role']!='owner' or 'security' not in self.perms(actor):
+                raise PermissionError('Owner only')
+            c.execute('UPDATE privacy SET enabled=? WHERE singleton=1',(int(enabled),))
+            c.commit()
+
+    def control_snapshot(self,token,now=None):
+        """One DB snapshot for presence, controller and session-bound delegation.
+        Digests are process-internal only; never serialize them to the browser.
+        """
+        now=time.time() if now is None else now
+        with self.db() as c:
+            c.execute('BEGIN')
+            actor=self._session(c,token,now)
+            rows=c.execute("""SELECT u.*,s.token AS digest,s.created AS first_session
+                FROM sessions s JOIN users u ON u.id=s.user_id
+                WHERE s.expires>? AND s.seen>? AND u.enabled=1""",(now,now-PRESENCE_TTL)).fetchall()
+            c.commit()
+        ordered=sorted((r for r in rows if 'control' in self.perms(r)),
+                       key=lambda r:(-ROLES[r['role']],r['first_session'],r['id']))
+        present={}; digests={}
+        for row in ordered:
+            present.setdefault(row['id'],self.info(row))
+            digests.setdefault(row['id'],set()).add(row['digest'])
+        return (self.info(actor) if actor else None,list(present.values()),digests)
 
     def initialized(self):
         with self.db() as c:

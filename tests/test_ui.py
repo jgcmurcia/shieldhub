@@ -19,7 +19,7 @@ class UI(unittest.TestCase):
         parser = IDs()
         parser.feed(html)
         self.assertEqual(len(parser.ids), len(set(parser.ids)))
-        for x in ('wake', 'autoWake', 'fit', 'fullFit', 'exitFullscreen', 'theater', 'display', 'directCanvas'):
+        for x in ('wake', 'autoWake', 'fit', 'fullFit', 'exitFullscreen', 'theater', 'display', 'directCanvas', 'privacyToggle', 'delegateForm', 'reclaimControl', 'viewerList'):
             self.assertIn(x, parser.ids)
         self.assertIn('data-fit="contain"', html)
         self.assertIn('<option selected value="1080-60">', html)

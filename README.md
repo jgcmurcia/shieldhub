@@ -12,7 +12,7 @@
 
 # Shield Hub
 
-> **Preview branch: 0.4.0-alpha.3** — shared capture and local accounts; see [preview deployment and limitations](docs/PREVIEW.md). The stable-release instructions below describe the 0.3 series.
+> **Preview branch: 0.4.0-alpha.4** — shared capture, local accounts, temporary control delegation and private mode; see [preview deployment and limitations](docs/PREVIEW.md). The stable-release instructions below describe the 0.3 series.
 
 **A private, browser-based command center for NVIDIA Shield TV.** Watch and control your device over your own network, without a cloud media relay or mandatory external account.
 

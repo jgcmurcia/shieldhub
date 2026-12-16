@@ -84,3 +84,11 @@ body.theater .remote{max-width:440px;width:100%;margin-inline:auto}
 .permissions-grid label{display:flex;gap:7px;align-items:center}
 .permissions-grid input{accent-color:var(--accent)}
 @media(max-width:720px){.account-grid{grid-template-columns:1fr}#accountToggle{font-size:12px}}
+
+.privacy-banner{margin-top:12px;padding:10px 12px;border:1px solid #b98f46;border-radius:10px;color:#ffe1a3;background:#302512;font-weight:600}
+.live-admin{padding:16px 0;margin:12px 0 22px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.live-admin h3{margin:0 0 8px}
+.live-admin p{margin:8px 0}
+.live-admin form{margin:10px 0}
+.viewer-heading{margin:20px 0 4px;align-items:center}
+#privacyToggle[aria-pressed=true]{border-color:#b98f46;color:#ffe1a3}
