@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-alpha.5 — Local activity history
+- Bounded SQLite activity log: 30 days or 10,000 events, automatic schema migration.
+- Owner sees all records; other users see only their own actions. Filter by action and result, with paginated history.
+- Transactional account and privacy events; best-effort live playback, delegation, viewer and remote activity events. Ordinary remote activity is sampled, not a keystroke log. No media, IP addresses, passwords, tokens or raw requests in the history.
+- No new runtime dependencies or changes to transport, audio or network rules.
+
 ## 0.4.0-alpha.4 — Temporary control and privacy
 - Docker build retries transient APT failures with fresh signed indexes (three bounded attempts). A persistent failure still prevents publication.
 - Session-bound, expiring ordinary-remote delegation between present permitted users; priority and special commands stay protected.

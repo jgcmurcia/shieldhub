@@ -11,12 +11,17 @@ import ssl
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 import accounts
 import app
 import direct
 
 COOKIE='__Host-shieldhub'
+AUDIT_ROUTES={'/api/privacy':'privacy_on','/api/control/delegate':'delegate',
+    '/api/control/reclaim':'reclaim','/api/viewers/kick':'viewer_kick',
+    '/api/users/create':'user_create','/api/users/edit':'user_edit',
+    '/api/users/revoke':'sessions_revoke','/api/password':'password_change',
+    '/api/direct':'direct_start','/api/lease':'hls_start'}
 STATIC_PUBLIC={'/login.js':('login.js','application/javascript'),
                '/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
 
@@ -33,6 +38,30 @@ class MultiHub(app.Hub):
         self.direct_viewers={}  # opaque playback id -> (session token, capture, subscriber)
         self.private=store.private()
         self.delegation=None  # temporary, process-local, never persisted
+        self.viewer_actors={}  # live playback ids -> authenticated account snapshot, never persisted
+        self.audit_failed=False
+
+    def audit_event(self,event,actor=None,target=None,outcome='ok',interval=0):
+        # Account mutations are audited transactionally in Store. Live events
+        # are best-effort so an audit I/O failure cannot prevent cleanup.
+        try:self.store.audit_event(event,actor,target,outcome,interval)
+        except sqlite3.Error:
+            if not self.audit_failed:print('Audit: live event could not be written',flush=True)
+            self.audit_failed=True
+
+    def audit_start(self,viewer_id,actor,transport):
+        self.viewer_actors[viewer_id]=actor
+        self.audit_event(transport+'_start',actor)
+
+    def audit_stop(self,viewer_id,transport):
+        actor=self.viewer_actors.pop(viewer_id,None)
+        if actor:self.audit_event(transport+'_stop',actor)
+
+    def leave_hls(self,viewer_id):
+        # Caller holds lock, as with all HLS lease mutations.
+        self.hls_clients.pop(viewer_id,None)
+        self.leases.pop(viewer_id,None)
+        self.audit_stop(viewer_id,'hls')
 
     def visible(self,user):
         return bool(user and 'view' in user['permissions'] and (not self.private or user['role']=='owner'))
@@ -73,10 +102,12 @@ class MultiHub(app.Hub):
         if not user or target_id not in {u['id'] for u in targets}:raise PermissionError()
         self.delegation={'from_id':natural['id'],'from_digest':accounts.token_hash(token),
             'to_id':target_id,'to_digests':set(digests[target_id]),'until':time.monotonic()+minutes*60}
+        self.audit_event('delegate',user,next(u['name'] for u in targets if u['id']==target_id))
 
     def reclaim(self,token):
-        _,_,_,_,_,allowed,_=self.policy(token)
+        user,_,_,_,_,allowed,_=self.policy(token)
         if self.delegation and not allowed:raise PermissionError()
+        if self.delegation:self.audit_event('reclaim',user)
         self.delegation=None
 
     def set_private(self,token,enabled):
@@ -89,7 +120,7 @@ class MultiHub(app.Hub):
             self.delegation=None
             self.generation=None
             self.generation_config=None
-            self.hls_clients.clear()
+            for viewer_id in tuple(self.hls_clients):self.leave_hls(viewer_id)
             self.leases.clear()
             for viewer_id in tuple(self.direct_viewers):
                 self.leave_direct(viewer_id)
@@ -121,11 +152,11 @@ class MultiHub(app.Hub):
     def kick(self,token,actor,viewer_id):
         if not isinstance(viewer_id,str) or not re.fullmatch('[a-f0-9]{64}',viewer_id):raise ValueError()
         with self.lock:
-            if not any(row['id']==viewer_id for row in self.viewer_rows(token,actor)):raise PermissionError()
+            row=next((r for r in self.viewer_rows(token,actor) if r['id']==viewer_id),None)
+            if not row:raise PermissionError()
             if viewer_id in self.direct_viewers:self.leave_direct(viewer_id)
-            else:
-                self.hls_clients.pop(viewer_id,None)
-                self.leases.pop(viewer_id,None)
+            else:self.leave_hls(viewer_id)
+            self.audit_event('viewer_kick',actor,row['name'])
 
     def leave_direct(self,viewer_id):
         with self.lock:
@@ -133,6 +164,7 @@ class MultiHub(app.Hub):
             if item:
                 _,capture,sub=item
                 capture.unsubscribe(sub)
+                self.audit_stop(viewer_id,'direct')
 
     def active(self):
         with self.lock:
@@ -142,8 +174,7 @@ class MultiHub(app.Hub):
                 try: user=self.store.session(token) if key in self.leases else None
                 except sqlite3.Error: user=None
                 if not self.visible(user) or not required<=set(user['permissions']):
-                    self.leases.pop(key,None)
-                    self.hls_clients.pop(key,None)
+                    self.leave_hls(key)
             return bool(self.leases)
 
     def capture_status(self):
@@ -244,6 +275,21 @@ class MultiHandler(app.Handler):
         if path=='/api/users':
             try:return self.json(200,{'users':self.hub.store.list_users(self.token()),'roles':{r:sorted(accounts.CEILINGS[r]) for r in accounts.ROLES if accounts.ROLES[r]<user['priority']},'defaults':{r:sorted(accounts.DEFAULTS[r]) for r in accounts.ROLES}})
             except PermissionError:return self.error(403,'Sin permiso')
+        if path=='/api/audit':
+            try:
+                query=urlsplit(self.path).query
+                if len(query)>256:raise ValueError()
+                values=parse_qs(query,strict_parsing=True,max_num_fields=3,keep_blank_values=True)
+                if any(k not in {'event','outcome','before'} or len(v)!=1 for k,v in values.items()):raise ValueError()
+                before=values.get('before',[None])[0]
+                if before is not None and not re.fullmatch(r'[1-9][0-9]{0,18}',before):raise ValueError()
+                data=self.hub.store.audit(self.token(),values.get('event',[None])[0],
+                    values.get('outcome',[None])[0],int(before) if before else None)
+                if data['scope']=='all':data['warning']=self.hub.audit_failed
+                return self.json(200,data)
+            except ValueError:return self.error(400,'Filtro inválido')
+            except PermissionError:return self.error(401,'Sesión no válida')
+            except sqlite3.Error:return self.error(503,'Historial no disponible')
         if path=='/api/sessions':
             try:return self.json(200,{'sessions':self.hub.store.sessions(self.token())})
             except PermissionError:return self.error(401,'Sesión no válida')
@@ -310,9 +356,11 @@ class MultiHandler(app.Handler):
                     self.drop_session_viewers(self.token())
                     self.hub.policy(token)
                     return self.json_cookie(200,{'ok':True},token)
+            except sqlite3.Error:return self.error(503,'Operación no disponible')
             finally:self.hub.kdf.release()
         if not self.actor():return self.error(401,'Inicia sesión')
         capture=None
+        user=None
         try:
             with self.hub.arbiter:
                 user=self.actor()
@@ -367,14 +415,20 @@ class MultiHandler(app.Handler):
                     if not isinstance(key,str) or key not in app.KEYS or type(long) is not bool:return self.error(400,'Tecla inválida')
                     permission='wake' if key=='wake' else 'power' if key in ('power','sleep') else 'control'
                     self.actor(touch=True)
-                    if not self.hub.can_control(token,permission):return self.error(403,'Mando reservado al usuario prioritario')
+                    event=permission if permission in ('wake','power') else 'remote'
+                    if not self.hub.can_control(token,permission):
+                        self.hub.audit_event(event,user,outcome='denied',interval=60)
+                        return self.error(403,'Mando reservado al usuario prioritario')
                     if not self.hub.control.acquire(False):return self.reply(429)
                     try:
                         if time.monotonic()-self.hub.lastkey<.12:return self.reply(429)
                         self.hub.lastkey=time.monotonic()
-                        if not self.hub.connect():return self.error(503,'ADB no autorizado o desconectado')
+                        if not self.hub.connect():
+                            self.hub.audit_event(event,user,outcome='error',interval=60)
+                            return self.error(503,'ADB no autorizado o desconectado')
                         args=['-s',self.hub.device,'shell','input','keyevent']+(['--longpress'] if long else [])+[str(app.KEYS[key])]
                         result=self.hub.adb(*args)
+                        self.hub.audit_event(event,user,outcome='ok' if result.returncode==0 else 'error',interval=60)
                         return self.json(200 if result.returncode==0 else 503,{'ok':result.returncode==0})
                     finally:self.hub.control.release()
                 if self.path=='/api/direct':
@@ -382,13 +436,19 @@ class MultiHandler(app.Handler):
                     if not isinstance(profile,str) or profile not in app.PROFILES or not isinstance(mode,str) or mode not in app.AUDIO_MODES:return self.reply(400)
                     if not self.hub.visible(user) or (mode!='off' and 'audio' not in perms):raise PermissionError()
                     self.direct_token=token
-                    capture=self.hub.join_direct(profile,mode,self.hub.can_control(token,'quality'),token)
-                    if not capture:return self.error(409,'Captura ocupada, cerrándose o límite de espectadores. Usa el motor activo.')
-                    self.direct_audio=capture[1].audio
+                    with self.hub.lock:
+                        capture=self.hub.join_direct(profile,mode,self.hub.can_control(token,'quality'),token)
+                        if not capture:return self.error(409,'Captura ocupada, cerrándose o límite de espectadores. Usa el motor activo.')
+                        self.hub.audit_start(capture[2],user,'direct')
+                        self.direct_audio=capture[1].audio
                 elif self.path in ('/api/lease','/api/stop'):
                     return self.hls(b,user)
                 else:return self.reply(404)
-        except PermissionError:return self.error(403,'Sin permiso')
+        except PermissionError:
+            event=AUDIT_ROUTES.get(self.path)
+            if self.path=='/api/privacy' and b.get('enabled') is False:event='privacy_off'
+            if user and event:self.hub.audit_event(event,user,outcome='denied',interval=60)
+            return self.error(403,'Sin permiso')
         except (ValueError,TypeError,sqlite3.IntegrityError):return self.error(400,'Datos inválidos o usuario existente')
         except (OSError,app.sp.TimeoutExpired,sqlite3.Error):return self.error(503,'Operación no disponible')
         if capture:
@@ -400,8 +460,7 @@ class MultiHandler(app.Handler):
                 if t==token:self.hub.leave_direct(viewer_id)
             for key,value in tuple(self.hub.hls_clients.items()):
                 if value==token:
-                    self.hub.leases.pop(key,None)
-                    self.hub.hls_clients.pop(key,None)
+                    self.hub.leave_hls(key)
 
     def hls_status(self,viewer_id):
         status=self.hub.status()
@@ -418,8 +477,7 @@ class MultiHandler(app.Handler):
             busy=self.hub.active()
             existing=namespaced in self.hub.leases
             if self.path=='/api/stop':
-                self.hub.leases.pop(namespaced,None)
-                self.hub.hls_clients.pop(namespaced,None)
+                self.hub.leave_hls(namespaced)
                 return self.json(200,{'ok':True})
             perms=set(user['permissions'])
             if not self.hub.visible(user) or (mode and mode!='off' and 'audio' not in perms):raise PermissionError()
@@ -446,6 +504,7 @@ class MultiHandler(app.Handler):
             if not self.hub.lease(namespaced,profile,mode):
                 return self.error(409,'La configuración se mantiene mientras otros espectadores están conectados.')
             self.hub.hls_clients[namespaced]=self.token()
+            if namespaced not in self.hub.viewer_actors:self.hub.audit_start(namespaced,user,'hls')
             return self.json(200,self.hls_status(namespaced))
 
     def stream_allowed(self):

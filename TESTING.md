@@ -36,3 +36,7 @@ Pruebas HTTP con ADB simulado de cesión, expiración, prioridad, revocación, h
 Validación local alpha.4: pruebas unittest (incluido FFmpeg sintético) y migración de SQLite y sintaxis de los cinco JavaScript correcta. Se intentó un smoke test Chromium de la nueva interfaz, pero el ejecutable del navegador no está instalado en este entorno; no se declara válida la interacción visual real.
 
 Alpha.4 CI #30: Python/JS passed; Docker build failed downloading four Ubuntu Python 3.12 packages with HTTP 404. Added bounded fresh-index APT retry for both image stages. Mock tests verify recovery, three-attempt failure, and refusal to continue after index update failure. The exact image still requires full CI and the unchanged security gate.
+
+## 0.4.0-alpha.5
+
+Pruebas del historial: migración sin pérdida de cuentas ni sesiones, acceso según rol, filtros y paginación, límites de tiempo y filas, anonimización de fallos de acceso, transacciones de cuenta, ciclo de reproducción HLS y directo, y ausencia de renovaciones duplicadas. Prueba física: véase [PREVIEW.md](docs/PREVIEW.md).

@@ -138,3 +138,49 @@ $('passwordForm').addEventListener('submit',async e=>{e.preventDefault();try{awa
 $('logout').addEventListener('click',async()=>{try{stop();await post('/api/logout',{});location.replace('/')}catch(e){message(e.message)}});
 $('revokeMine').addEventListener('click',async()=>{try{if(!identity)return;stop();await post('/api/users/revoke',{id:identity.id});location.replace('/')}catch(e){message(e.message)}});
 accountRefresh();setInterval(accountRefresh,8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)accountRefresh()});
+
+const auditNames={bootstrap:'Creación del propietario',login:'Inicio de sesión',logout:'Cierre de sesión',
+ user_create:'Alta de usuario',user_edit:'Edición de usuario',user_disable:'Desactivación de usuario',
+ sessions_revoke:'Revocación de sesiones',password_change:'Cambio de contraseña',privacy_on:'Modo privado activado',
+ privacy_off:'Modo privado desactivado',delegate:'Cesión de mando',reclaim:'Fin de cesión de mando',
+ viewer_kick:'Desconexión de espectador',direct_start:'Inicio de reproducción directa',direct_stop:'Fin de reproducción directa',
+ hls_start:'Inicio de reproducción HLS',hls_stop:'Fin de reproducción HLS',remote:'Uso del mando',wake:'Despertar',power:'Encendido / suspensión'};
+const auditResults={ok:'Correcto',denied:'Denegado',error:'Error'};
+let auditCursor=null,auditBusy=false;
+for(const [value,name] of Object.entries(auditNames)){
+ const option=document.createElement('option');option.value=value;option.textContent=name;$('auditEvent').append(option);
+}
+async function refreshAudit(append=false){
+ if(auditBusy||append&&!auditCursor)return;
+ auditBusy=true;
+ for(const id of ['auditRefresh','auditEvent','auditOutcome','auditMore'])$(id).disabled=true;
+ const status=$('auditStatus'),list=$('auditList');
+ if(!append){auditCursor=null;list.replaceChildren();$('auditMore').hidden=true}
+ status.textContent='Cargando historial…';
+ try{
+  const q=new URLSearchParams();
+  if($('auditEvent').value)q.set('event',$('auditEvent').value);
+  if($('auditOutcome').value)q.set('outcome',$('auditOutcome').value);
+  if(append)q.set('before',String(auditCursor));
+  const data=await getAccount('/api/audit'+(q.size?'?'+q.toString():''));
+  $('auditScope').textContent=(data.scope==='all'?'Actividad de todas las cuentas.':'Solo tu propia actividad.')+' Hasta '+data.days+' días o '+data.max_events.toLocaleString()+' eventos en total.';
+  for(const entry of data.events){
+   const row=document.createElement('div');row.className='audit-row';
+   const label=document.createElement('div'),action=document.createElement('strong'),meta=document.createElement('p');
+   action.textContent=auditNames[entry.event]||entry.event;
+   meta.className='footnote';meta.textContent=(entry.actor_name||'Sin identificar')+(entry.target?' → '+entry.target:'')+' · '+new Date(entry.created*1000).toLocaleString();
+   label.append(action,meta);
+   const result=document.createElement('span');result.className='audit-result';result.dataset.outcome=entry.outcome;
+   result.textContent=auditResults[entry.outcome]||entry.outcome;row.append(label,result);list.append(row);
+  }
+  auditCursor=data.next;$('auditMore').hidden=!auditCursor;
+  status.textContent=(data.warning?'Aviso: no se han podido guardar algunos eventos del directo. ':'')+(!list.childElementCount?'No hay actividad para estos filtros.':'');
+ }catch(e){status.textContent=e.message}finally{
+  auditBusy=false;for(const id of ['auditRefresh','auditEvent','auditOutcome','auditMore'])$(id).disabled=false;
+ }
+}
+$('auditRefresh').addEventListener('click',()=>refreshAudit());
+$('auditEvent').addEventListener('change',()=>refreshAudit());
+$('auditOutcome').addEventListener('change',()=>refreshAudit());
+$('auditMore').addEventListener('click',()=>refreshAudit(true));
+$('accountToggle').addEventListener('click',()=>refreshAudit());

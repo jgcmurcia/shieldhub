@@ -12,7 +12,7 @@
 
 # Shield Hub
 
-> **Rama de pruebas: 0.4.0-alpha.4** — captura compartida, cuentas locales, cesión temporal del mando y modo privado; consulta [instalación y límites de la alpha](docs/PREVIEW.md). Las instrucciones estables de abajo describen la serie 0.3.
+> **Rama de pruebas: 0.4.0-alpha.5** — captura compartida, cuentas locales, cesión temporal del mando, modo privado e historial local; consulta [instalación y límites de la alpha](docs/PREVIEW.md). Las instrucciones estables de abajo describen la serie 0.3.
 
 **Tu televisión, tu red, tus reglas.** Centro de control privado para NVIDIA Shield TV desde el navegador. Visualiza y controla el dispositivo en tu red local, sin intermediarios multimedia externos ni cuenta en la nube obligatoria.
 

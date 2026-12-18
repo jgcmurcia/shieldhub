@@ -92,3 +92,12 @@ body.theater .remote{max-width:440px;width:100%;margin-inline:auto}
 .live-admin form{margin:10px 0}
 .viewer-heading{margin:20px 0 4px;align-items:center}
 #privacyToggle[aria-pressed=true]{border-color:#b98f46;color:#ffe1a3}
+
+.audit-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.audit-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.audit-row strong{font-size:14px}
+.audit-row p{margin:4px 0 0}
+.audit-result{font-size:12px;font-weight:600;white-space:nowrap;color:var(--muted)}
+.audit-result[data-outcome="denied"],.audit-result[data-outcome="error"]{color:#e0a76a}
+#auditMore{margin-top:12px}
+@media(max-width:480px){.audit-filters{grid-template-columns:1fr}}

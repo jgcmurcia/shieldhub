@@ -26,6 +26,13 @@ DEFAULTS={
 CEILINGS={**DEFAULTS,'advanced':DEFAULTS['advanced']|{'power'},'user':DEFAULTS['user']|{'wake','power','quality'},'guest':DEFAULTS['guest']}
 TOKEN_TTL=12*3600
 PRESENCE_TTL=30
+AUDIT_TTL=30*24*3600
+AUDIT_MAX=10000
+AUDIT_PAGE=50
+AUDIT_EVENTS=frozenset({'bootstrap','login','logout','user_create','user_edit','user_disable',
+    'sessions_revoke','password_change','privacy_on','privacy_off','delegate','reclaim',
+    'viewer_kick','direct_start','direct_stop','hls_start','hls_stop','remote','wake','power'})
+AUDIT_RESULTS=frozenset({'ok','denied','error'})
 NAME=re.compile(r'[a-z0-9][a-z0-9_.-]{2,31}\Z',re.ASCII)
 
 def username(value):
@@ -89,7 +96,60 @@ class Store:
                 enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
             );
             INSERT OR IGNORE INTO privacy VALUES(1,0);
+            CREATE TABLE IF NOT EXISTS audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created REAL NOT NULL,
+                actor_id INTEGER,
+                actor_name TEXT,
+                event TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                target TEXT
+            );
+            CREATE INDEX IF NOT EXISTS audit_actor ON audit(actor_id,id);
+            CREATE INDEX IF NOT EXISTS audit_created ON audit(created);
             """)
+            self._prune_audit(c,time.time())
+    @staticmethod
+    def _prune_audit(c,now):
+        c.execute('DELETE FROM audit WHERE created<?',(now-AUDIT_TTL,))
+        c.execute('DELETE FROM audit WHERE id <= COALESCE((SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET ?),0)',(AUDIT_MAX,))
+    @staticmethod
+    def _audit(c,event,actor=None,target=None,outcome='ok',now=None,interval=0):
+        """Only fixed event codes and validated account names, never request bodies."""
+        if event not in AUDIT_EVENTS or outcome not in AUDIT_RESULTS: raise ValueError('Invalid audit event')
+        now=time.time() if now is None else now
+        actor_id=actor['id'] if actor else None
+        name=username(actor['name']) if actor else None
+        if target is not None: target=username(target)
+        if interval and c.execute('SELECT 1 FROM audit WHERE actor_id IS ? AND event=? AND outcome=? AND created>? LIMIT 1',
+                                  (actor_id,event,outcome,now-interval)).fetchone(): return
+        c.execute('INSERT INTO audit(created,actor_id,actor_name,event,outcome,target) VALUES(?,?,?,?,?,?)',
+                  (now,actor_id,name,event,outcome,target))
+        Store._prune_audit(c,now)
+    def audit_event(self,event,actor=None,target=None,outcome='ok',interval=0,now=None):
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            self._audit(c,event,actor,target,outcome,now,interval)
+            c.commit()
+    def audit(self,token,event=None,outcome=None,before=None,now=None):
+        now=time.time() if now is None else now
+        if event is not None and event not in AUDIT_EVENTS: raise ValueError('Invalid event')
+        if outcome is not None and outcome not in AUDIT_RESULTS: raise ValueError('Invalid outcome')
+        if before is not None and (type(before) is not int or not 1<=before<=9223372036854775807): raise ValueError('Invalid cursor')
+        with self.db() as c:
+            c.execute('BEGIN')
+            actor=self._session(c,token,now)
+            if not actor: raise PermissionError('Not authorized')
+            owner=actor['role']=='owner' and 'security' in self.perms(actor)
+            where=['created>=?']; params=[now-AUDIT_TTL]
+            if not owner: where.append('actor_id=?'); params.append(actor['id'])
+            for col,value in (('event',event),('outcome',outcome)):
+                if value is not None: where.append(col+'=?'); params.append(value)
+            if before is not None: where.append('id<?'); params.append(before)
+            rows=c.execute('SELECT id,created,actor_name,event,outcome,target FROM audit WHERE '+' AND '.join(where)+' ORDER BY id DESC LIMIT ?',(*params,AUDIT_PAGE+1)).fetchall()
+            return {'scope':'all' if owner else 'own','events':[dict(r) for r in rows[:AUDIT_PAGE]],
+                    'next':rows[AUDIT_PAGE-1]['id'] if len(rows)>AUDIT_PAGE else None,
+                    'days':AUDIT_TTL//86400,'max_events':AUDIT_MAX}
     @contextlib.contextmanager
     def db(self):
         c=sqlite3.connect(self.path,timeout=5,isolation_level=None)
@@ -108,18 +168,23 @@ class Store:
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT 1 FROM users LIMIT 1').fetchone(): raise PermissionError('Already initialized')
-            c.execute('INSERT INTO users(name,password,role,permissions) VALUES(?,?,?,?)',(name,hashed,'owner',','.join(sorted(PERMISSIONS))))
+            cur=c.execute('INSERT INTO users(name,password,role,permissions) VALUES(?,?,?,?)',(name,hashed,'owner',','.join(sorted(PERMISSIONS))))
+            self._audit(c,'bootstrap',{'id':cur.lastrowid,'name':name})
             c.commit()
     def login(self,name,password,now=None):
         now=time.time() if now is None else now
         try: name=username(name); password_bytes(password)
-        except (ValueError,UnicodeError): return None
+        except (ValueError,UnicodeError):
+            self.audit_event('login',outcome='denied',now=now,interval=5)
+            return None
         with self.db() as c:
             row=c.execute('SELECT * FROM users WHERE name=?',(name,)).fetchone()
         # Perform the same KDF for missing/disabled accounts. HTTP layer must add rate limiting.
         stored=row['password'] if row else bytes(48)
         valid=verify_password(password,stored)
-        if not row or not valid or not row['enabled']: return None
+        if not row or not valid or not row['enabled']:
+            self.audit_event('login',outcome='denied',now=now,interval=5)
+            return None
         token=secrets.token_urlsafe(32)
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -129,6 +194,7 @@ class Store:
             # Bound persistent sessions per account.
             c.execute('DELETE FROM sessions WHERE user_id=? AND token NOT IN (SELECT token FROM sessions WHERE user_id=? ORDER BY created DESC LIMIT 7)',(row['id'],row['id']))
             c.execute('INSERT INTO sessions VALUES(?,?,?,?,?)',(token_hash(token),row['id'],now,now+TOKEN_TTL,now))
+            self._audit(c,'login',current,now=now)
             c.commit()
         return token
     @staticmethod
@@ -146,8 +212,12 @@ class Store:
         return self.info(row) if row else None
     def logout(self,token):
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            actor=self._session(c,token,time.time())
             try: c.execute('DELETE FROM sessions WHERE token=?',(token_hash(token),))
             except ValueError: pass
+            if actor: self._audit(c,'logout',actor)
+            c.commit()
     @staticmethod
     def _manager(c,token,now):
         actor=Store._session(c,token,now)
@@ -169,8 +239,10 @@ class Store:
         hashed=password_hash(password)
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            self._can_manage(self._manager(c,actor_token,now),role,perms)
+            actor=self._manager(c,actor_token,now)
+            self._can_manage(actor,role,perms)
             cur=c.execute('INSERT INTO users(name,password,role,permissions) VALUES(?,?,?,?)',(name,hashed,role,','.join(sorted(perms))))
+            self._audit(c,'user_create',actor,name,now=now)
             c.commit()
             return cur.lastrowid
     def disable_user(self,actor_token,user_id,now=None):
@@ -182,6 +254,7 @@ class Store:
             if not target or ROLES[actor['role']]<=ROLES[target['role']]: raise PermissionError('Cannot disable this user')
             c.execute('UPDATE users SET enabled=0 WHERE id=?',(user_id,))
             c.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
+            self._audit(c,'user_disable',actor,target['name'],now=now)
             c.commit()
     @staticmethod
     def _controller(c,now):
@@ -213,7 +286,9 @@ class Store:
             actor=self._session(c,token,time.time())
             if not actor or actor['role']!='owner' or 'security' not in self.perms(actor):
                 raise PermissionError('Owner only')
-            c.execute('UPDATE privacy SET enabled=? WHERE singleton=1',(int(enabled),))
+            if bool(c.execute('SELECT enabled FROM privacy WHERE singleton=1').fetchone()[0])!=enabled:
+                c.execute('UPDATE privacy SET enabled=? WHERE singleton=1',(int(enabled),))
+                self._audit(c,'privacy_on' if enabled else 'privacy_off',actor)
             c.commit()
 
     def control_snapshot(self,token,now=None):
@@ -265,6 +340,7 @@ class Store:
             c.execute('UPDATE users SET role=?,permissions=?,enabled=? WHERE id=?',
                       (role,','.join(sorted(perms)),int(enabled),user_id))
             c.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
+            self._audit(c,'user_edit',actor,target['name'],now=now)
             c.commit()
 
     def revoke_user(self,token,user_id):
@@ -278,6 +354,7 @@ class Store:
                 ('manage_users' not in self.perms(actor) or ROLES[actor['role']]<=ROLES[target['role']])):
                 raise PermissionError('Cannot revoke this user')
             c.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
+            self._audit(c,'sessions_revoke',actor,target['name'],now=now)
             c.commit()
 
     def sessions(self,token):
@@ -302,4 +379,5 @@ class Store:
             if not current or current['password']!=actor['password']: raise PermissionError('Not authorized')
             c.execute('UPDATE users SET password=? WHERE id=?',(hashed,current['id']))
             c.execute('DELETE FROM sessions WHERE user_id=?',(current['id'],))
+            self._audit(c,'password_change',current)
             c.commit()

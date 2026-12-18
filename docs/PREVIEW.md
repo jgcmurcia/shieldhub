@@ -1,12 +1,21 @@
-# 0.4.0-alpha.4 — control temporal, modo privado y espectadores
+# 0.4.0-alpha.5 — historial de actividad
 
-**Experimental, solo LAN.** Actualizar desde alpha.2/alpha.3 conserva cuentas, sesiones y montajes; SQLite crea una pequeña tabla de privacidad automáticamente, sin borrar datos. Mantén TLS, ADB, contraseña y nftables. En una instalación nueva prepara el estado privado:
+**Experimental, solo LAN.** Actualizar desde alpha.2/alpha.3/alpha.4 conserva cuentas, sesiones y montajes; SQLite crea las tablas de privacidad e historial que falten, sin borrar datos. Mantén TLS, ADB, contraseña y nftables. En una instalación nueva prepara el estado privado:
 
 ```bash
 sudo install -d -m 0700 -o 10001 -g 10001 /srv/docker/shieldhub-live/accounts
 ```
 
 Usa el montaje de compose.yaml y selecciona la etiqueta GHCR solo después de CI verde. En el primer arranque se crea el propietario `shield` a partir del fichero de contraseña existente; después se usa SQLite. HTTP Basic no está disponible. Conserva una copia privada del directorio accounts con el servicio detenido.
+
+## Alpha.5 — Historial local
+
+Abre **Cuenta → Historial de actividad**. El propietario con permiso de seguridad ve registros de todas las cuentas, incluido el acceso fallido anónimo; cualquier otra cuenta (incluso un administrador) solo ve las acciones propias. Puedes filtrar por acción y resultado, actualizar y cargar páginas de 50 registros anteriores. El reloj se muestra en la zona horaria del navegador.
+
+- Registra altas, accesos, salidas explícitas, cambios de contraseña y usuarios, revocaciones, modo privado, cesión/recuperación explícita de mando, inicio y fin de reproducciones web, expulsiones y uso general del mando (sin registrar teclas concretas).
+- Inicios de reproducción indican autorización, no garantía de que se haya mostrado vídeo. Los finales pueden faltar tras apagado abrupto. No registra caducidad de cada sesión ni renovación de HLS, segmentos o presencia. Las acciones de mando y denegaciones repetidas se agrupan (máximo una por usuario, tipo y resultado por minuto); los accesos fallidos no identificados se limitan a uno cada cinco segundos y no guardan el nombre introducido.
+- Hasta 30 días visibles y 10.000 eventos totales; limpieza al iniciar y al guardar eventos. Sin IP, contraseña, token, contenido de pantalla, audio, texto introducido ni solicitudes completas. Los registros de una cuenta incluyen nombres de destinatarios de acciones autorizadas.
+- Los cambios de cuenta y privacidad se guardan en la misma transacción; los eventos del directo se intentan guardar sin interrumpir una limpieza o acción ya ejecutada si falla SQLite. Se muestra un aviso al propietario durante ese arranque. No es un registro forense inmutable; el administrador del servidor tiene acceso al fichero SQLite y a sus copias. Las copias anteriores pueden conservar datos más tiempo. Informa a quien usa el servicio de que existe este historial.
 
 ## Alpha.4 — Cuenta y permisos
 
@@ -28,6 +37,7 @@ El directo filtra AAC en el servidor por permiso y modo de la conexión; HLS sol
 3. En Cuenta, expulsar únicamente al otro espectador. Su vídeo debe cerrarse; el resto debe seguir. Confirmar que su cuenta sigue activa y puede volver a iniciar vídeo manualmente.
 4. Activar modo privado: todas las reproducciones web se detienen, el propietario puede reiniciar, los demás no ven ni controlan. Desactivarlo, comprobar que deben iniciar de nuevo. Repetir con HLS.
 5. Reiniciar el contenedor en modo privado y comprobar que el modo sigue activo. Desactivarlo al acabar.
-6. Verificar los dos motores, iPhone/Safari, consumo y latencia. No se ha medido el rendimiento físico multiusuario y el audio simultáneo TV/web continúa pendiente.
+6. Abrir el historial como propietario y como invitado: comprobar las acciones y los filtros, confirmar que el invitado no ve acciones ajenas y que los inicios/fin de vídeo no se duplican al renovar HLS. Reiniciar y comprobar persistencia.
+7. Verificar los dos motores, iPhone/Safari, consumo y latencia. No se ha medido el rendimiento físico multiusuario y el audio simultáneo TV/web continúa pendiente.
 
 Rollback a alpha.3: conserva los mismos datos, pero **alpha.3 desconoce el modo privado y la cesión**. No confíes en la privacidad al bajar de versión; detén/restringe el acceso si la necesitas. La serie 0.3 usa Basic auth.

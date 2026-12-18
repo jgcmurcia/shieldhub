@@ -136,6 +136,32 @@ class SharedHTTP(unittest.TestCase):
         self.hub.generation_config=(self.hub.profile,mode)
         return gen
 
+    def test_audit_http_scopes_and_hls_lifecycle(self):
+        def read(token,query=''):
+            status,body=self.request('GET','/api/audit'+query,token)
+            self.assertEqual(status,200)
+            return json.loads(body)
+        self.assertEqual(self.request('GET','/api/audit','invalid')[0],401)
+        self.assertEqual(self.request('GET','/api/audit?event=unknown',self.owner)[0],400)
+        self.assertEqual(self.request('GET','/api/audit?before=9223372036854775808',self.owner)[0],400)
+        self.assertEqual(self.request('GET','/api/audit?event=login&event=logout',self.owner)[0],400)
+        a='a'*32
+        self.assertEqual(self.lease(self.family,a,'1080-60','off')[0],200)
+        for _ in range(3):self.assertEqual(self.lease(self.family,a,start=False)[0],200)
+        self.assertEqual(len(read(self.family,'?event=hls_start')['events']),1)
+        self.assertEqual(self.request('POST','/api/stop',self.family,{'client':a})[0],200)
+        self.assertEqual(self.request('POST','/api/stop',self.family,{'client':a})[0],200)
+        self.assertEqual(len(read(self.family,'?event=hls_stop')['events']),1)
+        self.assertEqual(read(self.family)['scope'],'own')
+        self.assertTrue(all(r['actor_name']=='family' for r in read(self.family)['events']))
+        self.assertEqual(read(self.owner)['scope'],'all')
+        self.assertTrue(any(r['actor_name']=='shield' for r in read(self.owner)['events']))
+        self.assertEqual(self.lease(self.family,a,'1080-60','off')[0],200)
+        for key in self.hub.leases:self.hub.leases[key]-=26
+        self.assertFalse(self.hub.active())
+        self.assertEqual(len(read(self.family,'?event=hls_stop')['events']),2)
+        self.assertEqual(len(self.hub.viewer_actors),0)
+
     def test_hls_shared_authorization(self):
         a='a'*32;b='b'*32
         self.assertEqual(self.lease(self.owner,a,'720','aac')[0],200)
@@ -382,6 +408,8 @@ class SharedHTTP(unittest.TestCase):
             self.assertEqual(self.request('POST','/api/viewers/kick',self.owner,{'id':viewer['id']})[0],200)
             self.assertEqual(cap.count(),1)
             self.assertFalse(cap.stop.is_set())
+            self.assertEqual(len(self.store.audit(self.family,'direct_start')['events']),1)
+            self.assertEqual(len(self.store.audit(self.family,'direct_stop')['events']),1)
             self.assertEqual(self.request('GET','/api/me',self.family)[0],200)
             # Other viewer may continue taking packets.
             cap.put(direct.VIDEO_KEY,1,b'continues')
