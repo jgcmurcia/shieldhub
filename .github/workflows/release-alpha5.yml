@@ -1,0 +1,43 @@
+name: Publish Shield Hub alpha.5
+on:
+  push:
+    branches: ['release/0.4.0-alpha.5']
+    paths: ['.github/workflows/release-alpha5.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'jgcmurcia/shieldhub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish the tested revision as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: jgcmurcia/shieldhub
+          REVISION: df8ea02d12a2c57a009b233e1b8893d6c0b8a472
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/jgcmurcia/shieldhub/actions/runs/50378088018 --jq '.head_sha + ":" + .conclusion')" = "$REVISION:success"
+          cat > notes.md <<'NOTES'
+          Shield Hub brings live NVIDIA Shield TV mirroring and remote control to your browser on a private LAN.
+          
+          ### What's new
+          - Review local activity under **Cuenta → Historial de actividad**. Filter by action or result and browse older events.
+          - Owners can review all accounts. Other users, including admins, see only their own activity.
+          - History is limited to 30 days or 10,000 events. It excludes screen contents, audio, passwords, IP addresses and individual key presses.
+          - Includes shared playback, temporary control delegation, private mode and viewer management.
+          
+          ### Docker · linux/amd64
+          ```yaml
+          image: ghcr.io/jgcmurcia/shieldhub:0.4.0-alpha.5
+          ```
+          
+          Back up the accounts directory with the container stopped and keep the existing mount. The database upgrades automatically from alpha.2–4.
+          
+          **Preview limitations** — Use on a trusted LAN with HTTPS. Simultaneous TV and browser audio remains unresolved. Select **Solo vídeo** to leave audio on the TV. Physical multi-user validation is pending.
+          
+          [Setup and testing](https://github.com/jgcmurcia/shieldhub/blob/v0.4.0-alpha.5/docs/PREVIEW.md) · [Verified build](https://github.com/jgcmurcia/shieldhub/actions/runs/50378088018)
+          NOTES
+          gh release create v0.4.0-alpha.5 --target "$REVISION" --prerelease --latest=false --title 'Shield Hub v0.4.0-alpha.5 · Local activity history' --notes-file notes.md
