@@ -1,12 +1,20 @@
-# 0.4.0-alpha.5 — historial de actividad
+# 0.4.0-beta.1 — autenticación de doble factor
 
-**Experimental, solo LAN.** Actualizar desde alpha.2/alpha.3/alpha.4 conserva cuentas, sesiones y montajes; SQLite crea las tablas de privacidad e historial que falten, sin borrar datos. Mantén TLS, ADB, contraseña y nftables. En una instalación nueva prepara el estado privado:
+**Experimental, solo LAN.** Actualizar desde alpha.2/alpha.3/alpha.4/alpha.5 conserva cuentas, sesiones y montajes; SQLite crea las tablas de privacidad, historial y doble factor que falten, sin borrar datos. Mantén TLS, ADB, contraseña y nftables. En una instalación nueva prepara el estado privado:
 
 ```bash
 sudo install -d -m 0700 -o 10001 -g 10001 /srv/docker/shieldhub-live/accounts
 ```
 
 Usa el montaje de compose.yaml y selecciona la etiqueta GHCR solo después de CI verde. En el primer arranque se crea el propietario `shield` a partir del fichero de contraseña existente; después se usa SQLite. HTTP Basic no está disponible. Conserva una copia privada del directorio accounts con el servicio detenido.
+
+## Beta.1 — Doble factor
+
+En Cuenta → Mi cuenta → Autenticación de doble factor, introduce tu contraseña y configura manualmente la clave Base32 en una aplicación TOTP (nombre Shield Hub, SHA-1, seis dígitos, 30 segundos). Confirma con el código actual. La preparación caduca a los cinco minutos y se vincula a la sesión que la inició. Guarda los diez códigos de recuperación (cada uno es de un solo uso, se muestran una vez). Si necesitas iniciar sesión inmediatamente, espera al siguiente código del autenticador.
+
+Se requiere contraseña y TOTP o código de recuperación en los nuevos accesos y cambios de contraseña cuando 2FA está activado. Para renovar códigos o desactivar 2FA, se requiere reautenticación con contraseña y segundo factor. La activación, desactivación y renovación revocan las otras sesiones. Después de cinco intentos de segundo factor incorrectos, el usuario debe esperar cinco minutos; conserva el límite global de intentos. El reloj del servidor debe estar sincronizado. No hay restablecimiento de 2FA por otros usuarios ni servicio de recuperación externo. No se incluye generador QR: la configuración es manual.
+
+El secreto TOTP se guarda en la base SQLite del volumen privado (no cifrado por la aplicación); los códigos de recuperación solo se guardan mediante hashes de códigos aleatorios de 128 bits. Protege las copias del volumen. La aplicación no registra secretos ni códigos en el historial. No uses versiones anteriores si hay 2FA activado: no conocen estas tablas y no exigirán el segundo factor. Haz copia de seguridad antes de actualizar.
 
 ## Alpha.5 — Historial local
 

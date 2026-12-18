@@ -3,6 +3,7 @@
 Only the application process should have access to the private state directory.
 Raw session tokens and passwords are never persisted.
 """
+import base64
 import contextlib
 import hashlib
 import hmac
@@ -32,6 +33,7 @@ AUDIT_PAGE=50
 AUDIT_EVENTS=frozenset({'bootstrap','login','logout','user_create','user_edit','user_disable',
     'sessions_revoke','password_change','privacy_on','privacy_off','delegate','reclaim',
     'viewer_kick','direct_start','direct_stop','hls_start','hls_stop','remote','wake','power'})
+AUDIT_EVENTS=AUDIT_EVENTS | {'totp_enable','totp_disable','recovery_rotate','recovery_use'}
 AUDIT_RESULTS=frozenset({'ok','denied','error'})
 NAME=re.compile(r'[a-z0-9][a-z0-9_.-]{2,31}\Z',re.ASCII)
 
@@ -61,6 +63,28 @@ def verify_password(password,stored):
 def token_hash(token):
     if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',token): raise ValueError('Invalid session')
     return hashlib.sha256(token.encode('ascii')).digest()
+
+class FactorRequired(Exception):
+    pass
+
+def totp_code(secret,step,digits=6):
+    """RFC 4226/6238 HMAC-SHA1 dynamic truncation."""
+    digest=hmac.new(secret,step.to_bytes(8,'big'),hashlib.sha1).digest()
+    off=digest[-1]&15
+    value=int.from_bytes(digest[off:off+4],'big')&0x7fffffff
+    return str(value%10**digits).zfill(digits)
+
+def match_totp(secret,code,now,last=-1):
+    if not isinstance(code,str) or not re.fullmatch(r'[0-9]{6}',code):return None
+    step=int(now//30)
+    for candidate in (step,step-1,step+1):
+        if candidate>=0 and candidate>last and hmac.compare_digest(totp_code(secret,candidate),code):
+            return candidate
+    return None
+
+def recovery_hash(code):
+    if not isinstance(code,str) or not re.fullmatch(r'[0-9a-fA-F]{8}(?:-?[0-9a-fA-F]{8}){3}',code):return None
+    return hashlib.sha256(b'ShieldHub recovery v1:'+bytes.fromhex(code.replace('-',''))).digest()
 
 class Store:
     def __init__(self,directory):
@@ -107,8 +131,27 @@ class Store:
             );
             CREATE INDEX IF NOT EXISTS audit_actor ON audit(actor_id,id);
             CREATE INDEX IF NOT EXISTS audit_created ON audit(created);
+            CREATE TABLE IF NOT EXISTS totp (
+                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                secret BLOB NOT NULL,
+                last_step INTEGER NOT NULL,
+                failures INTEGER NOT NULL DEFAULT 0,
+                blocked_until REAL NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS totp_pending (
+                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                session BLOB NOT NULL,
+                secret BLOB NOT NULL,
+                expires REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS recovery_codes (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                digest BLOB NOT NULL,
+                PRIMARY KEY(user_id,digest)
+            );
             """)
             self._prune_audit(c,time.time())
+            c.execute("DELETE FROM totp_pending WHERE expires<=?",(time.time(),))
     @staticmethod
     def _prune_audit(c,now):
         c.execute('DELETE FROM audit WHERE created<?',(now-AUDIT_TTL,))
@@ -171,7 +214,7 @@ class Store:
             cur=c.execute('INSERT INTO users(name,password,role,permissions) VALUES(?,?,?,?)',(name,hashed,'owner',','.join(sorted(PERMISSIONS))))
             self._audit(c,'bootstrap',{'id':cur.lastrowid,'name':name})
             c.commit()
-    def login(self,name,password,now=None):
+    def login(self,name,password,now=None,code=None):
         now=time.time() if now is None else now
         try: name=username(name); password_bytes(password)
         except (ValueError,UnicodeError):
@@ -190,6 +233,12 @@ class Store:
             c.execute('BEGIN IMMEDIATE')
             current=c.execute('SELECT * FROM users WHERE id=?',(row['id'],)).fetchone()
             if not current or not current['enabled'] or current['password']!=stored: return None
+            if c.execute('SELECT 1 FROM totp WHERE user_id=?',(current['id'],)).fetchone():
+                if code is None or code=='': raise FactorRequired()
+                if not self._consume_factor(c,current,code,now):
+                    self._audit(c,'login',outcome='denied',now=now,interval=5)
+                    c.commit()
+                    return None
             c.execute('DELETE FROM sessions WHERE expires<=?',(now,))
             # Bound persistent sessions per account.
             c.execute('DELETE FROM sessions WHERE user_id=? AND token NOT IN (SELECT token FROM sessions WHERE user_id=? ORDER BY created DESC LIMIT 7)',(row['id'],row['id']))
@@ -366,7 +415,7 @@ class Store:
             return [{'current':hmac.compare_digest(r['token'],token_hash(token)),
                      'created':r['created'],'seen':r['seen'],'expires':r['expires']} for r in rows]
 
-    def change_password(self,token,old,new):
+    def change_password(self,token,old,new,code=None):
         now=time.time()
         with self.db() as c:
             actor=self._session(c,token,now)
@@ -377,7 +426,121 @@ class Store:
             c.execute('BEGIN IMMEDIATE')
             current=self._session(c,token,time.time())
             if not current or current['password']!=actor['password']: raise PermissionError('Not authorized')
+            if not self._consume_factor(c,current,code,time.time()):
+                c.commit()
+                raise PermissionError('Invalid second factor')
+            c.execute('DELETE FROM totp_pending WHERE user_id=?',(current['id'],))
             c.execute('UPDATE users SET password=? WHERE id=?',(hashed,current['id']))
             c.execute('DELETE FROM sessions WHERE user_id=?',(current['id'],))
             self._audit(c,'password_change',current)
             c.commit()
+
+    @staticmethod
+    def _consume_factor(c,actor,code,now):
+        uid=actor['id']
+        factor=c.execute('SELECT * FROM totp WHERE user_id=?',(uid,)).fetchone()
+        if not factor:return True
+        if factor['blocked_until']>now:return False
+        step=match_totp(factor['secret'],code,now,factor['last_step'])
+        if step is not None:
+            c.execute('UPDATE totp SET last_step=?,failures=0,blocked_until=0 WHERE user_id=?',(step,uid))
+            return True
+        digest=recovery_hash(code)
+        if digest is not None and c.execute('DELETE FROM recovery_codes WHERE user_id=? AND digest=?',(uid,digest)).rowcount==1:
+            c.execute('UPDATE totp SET failures=0,blocked_until=0 WHERE user_id=?',(uid,))
+            Store._audit(c,'recovery_use',actor,now=now)
+            return True
+        failures=(0 if factor['blocked_until'] else factor['failures'])+1
+        c.execute('UPDATE totp SET failures=?,blocked_until=? WHERE user_id=?',
+                  (failures,now+300 if failures>=5 else 0,uid))
+        return False
+
+    def factor_status(self,token,now=None):
+        now=time.time() if now is None else now
+        with self.db() as c:
+            c.execute('BEGIN')
+            actor=self._session(c,token,now)
+            if not actor:raise PermissionError()
+            uid=actor['id']
+            return {'enabled':bool(c.execute('SELECT 1 FROM totp WHERE user_id=?',(uid,)).fetchone()),
+                    'recovery_remaining':c.execute('SELECT COUNT(*) FROM recovery_codes WHERE user_id=?',(uid,)).fetchone()[0]}
+
+    def _reauth(self,token,password,now):
+        with self.db() as c:actor=self._session(c,token,now)
+        if not actor or not verify_password(password,actor['password']):raise PermissionError()
+        return actor
+
+    @staticmethod
+    def _recheck(c,token,actor,now):
+        current=Store._session(c,token,now)
+        if not current or current['id']!=actor['id'] or current['password']!=actor['password']:raise PermissionError()
+        return current
+
+    def factor_begin(self,token,password,now=None):
+        now=time.time() if now is None else now
+        actor=self._reauth(token,password,now)
+        secret=secrets.token_bytes(20)
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            self._recheck(c,token,actor,now)
+            if c.execute('SELECT 1 FROM totp WHERE user_id=?',(actor['id'],)).fetchone():raise PermissionError()
+            c.execute('DELETE FROM totp_pending WHERE expires<=?',(now,))
+            c.execute('INSERT OR REPLACE INTO totp_pending VALUES(?,?,?,?)',(actor['id'],token_hash(token),secret,now+300))
+            c.commit()
+        return {'secret':base64.b32encode(secret).decode('ascii'),'expires_in':300}
+
+    @staticmethod
+    def _new_recovery(c,uid):
+        c.execute('DELETE FROM recovery_codes WHERE user_id=?',(uid,))
+        codes=[]
+        for _ in range(10):
+            raw=secrets.token_hex(16)
+            code='-'.join(raw[i:i+8] for i in range(0,32,8))
+            c.execute('INSERT INTO recovery_codes VALUES(?,?)',(uid,recovery_hash(code)))
+            codes.append(code)
+        return codes
+
+    @staticmethod
+    def _revoke_other_sessions(c,uid,token):
+        c.execute('DELETE FROM sessions WHERE user_id=? AND token!=?',(uid,token_hash(token)))
+
+    def factor_confirm(self,token,code,now=None):
+        now=time.time() if now is None else now
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            actor=self._session(c,token,now)
+            if not actor:raise PermissionError()
+            uid=actor['id']
+            pending=c.execute('SELECT * FROM totp_pending WHERE user_id=? AND session=? AND expires>?',(uid,token_hash(token),now)).fetchone()
+            if not pending or c.execute('SELECT 1 FROM totp WHERE user_id=?',(uid,)).fetchone():raise PermissionError()
+            step=match_totp(pending['secret'],code,now)
+            if step is None:raise PermissionError()
+            c.execute('INSERT INTO totp(user_id,secret,last_step) VALUES(?,?,?)',(uid,pending['secret'],step))
+            c.execute('DELETE FROM totp_pending WHERE user_id=?',(uid,))
+            codes=self._new_recovery(c,uid)
+            self._revoke_other_sessions(c,uid,token)
+            self._audit(c,'totp_enable',actor,now=now)
+            c.commit()
+            return {'recovery_codes':codes}
+
+    def factor_manage(self,token,password,code,disable=False,now=None):
+        now=time.time() if now is None else now
+        actor=self._reauth(token,password,now)
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            actor=self._recheck(c,token,actor,now)
+            uid=actor['id']
+            if not c.execute('SELECT 1 FROM totp WHERE user_id=?',(uid,)).fetchone():raise PermissionError()
+            if not self._consume_factor(c,actor,code,now):
+                c.commit()
+                raise PermissionError()
+            if disable:
+                c.execute('DELETE FROM totp WHERE user_id=?',(uid,))
+                c.execute('DELETE FROM recovery_codes WHERE user_id=?',(uid,))
+                c.execute('DELETE FROM totp_pending WHERE user_id=?',(uid,))
+                result={'enabled':False}
+            else:result={'recovery_codes':self._new_recovery(c,uid)}
+            self._revoke_other_sessions(c,uid,token)
+            self._audit(c,'totp_disable' if disable else 'recovery_rotate',actor,now=now)
+            c.commit()
+            return result

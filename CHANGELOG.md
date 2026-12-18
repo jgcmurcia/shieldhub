@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-beta.1 — Two-factor authentication
+- Optional per-account TOTP, verified enrollment and ten one-time recovery codes.
+- Replay prevention, persistent five-attempt cooldown, second factor for password changes and reauthentication for security settings.
+- No media engine or runtime dependency changes. Do not downgrade with TOTP enabled: older versions do not enforce it.
+
 ## 0.4.0-alpha.5 — Local activity history
 - Retry refused HTTPS connections for the three pinned release downloads; keep TLS, bounded retries and mandatory SHA-256 verification.
 - Bounded SQLite activity log: 30 days or 10,000 events, automatic schema migration.

@@ -21,7 +21,9 @@ AUDIT_ROUTES={'/api/privacy':'privacy_on','/api/control/delegate':'delegate',
     '/api/control/reclaim':'reclaim','/api/viewers/kick':'viewer_kick',
     '/api/users/create':'user_create','/api/users/edit':'user_edit',
     '/api/users/revoke':'sessions_revoke','/api/password':'password_change',
-    '/api/direct':'direct_start','/api/lease':'hls_start'}
+    '/api/direct':'direct_start','/api/lease':'hls_start',
+    '/api/totp/begin':'totp_enable','/api/totp/confirm':'totp_enable',
+    '/api/totp/disable':'totp_disable','/api/totp/recovery':'recovery_rotate'}
 STATIC_PUBLIC={'/login.js':('login.js','application/javascript'),
                '/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
 
@@ -290,6 +292,10 @@ class MultiHandler(app.Handler):
             except ValueError:return self.error(400,'Filtro inválido')
             except PermissionError:return self.error(401,'Sesión no válida')
             except sqlite3.Error:return self.error(503,'Historial no disponible')
+        if path=='/api/totp':
+            try:return self.json(200,self.hub.store.factor_status(self.token()))
+            except PermissionError:return self.error(401,'Sesión no válida')
+            except sqlite3.Error:return self.error(503,'Operación no disponible')
         if path=='/api/sessions':
             try:return self.json(200,{'sessions':self.hub.store.sessions(self.token())})
             except PermissionError:return self.error(401,'Sesión no válida')
@@ -350,12 +356,13 @@ class MultiHandler(app.Handler):
                 # Serialize presence-changing login and control dispatch.
                 with self.hub.arbiter:
                     self.hub.policy(self.token())
-                    token=self.hub.store.login(b.get('name'),b.get('password'))
-                    if not token:return self.error(401,'Usuario o contraseña incorrectos')
+                    token=self.hub.store.login(b.get('name'),b.get('password'),code=b.get('code'))
+                    if not token:return self.error(401,'Credenciales incorrectas o acceso temporalmente bloqueado')
                     self.hub.store.logout(self.token())
                     self.drop_session_viewers(self.token())
                     self.hub.policy(token)
                     return self.json_cookie(200,{'ok':True},token)
+            except accounts.FactorRequired:return self.json(428,{'factor_required':True})
             except sqlite3.Error:return self.error(503,'Operación no disponible')
             finally:self.hub.kdf.release()
         if not self.actor():return self.error(401,'Inicia sesión')
@@ -403,9 +410,18 @@ class MultiHandler(app.Handler):
                     self.hub.store.revoke_user(token,b.get('id'))
                     self.hub.policy(token)
                     return self.json(200,{'ok':True})
+                if self.path in ('/api/totp/begin','/api/totp/confirm','/api/totp/disable','/api/totp/recovery'):
+                    if not self.hub.permit_attempt() or not self.hub.kdf.acquire(False):return self.error(429,'Intenta de nuevo')
+                    try:
+                        if self.path=='/api/totp/begin':data=self.hub.store.factor_begin(token,b.get('password'))
+                        elif self.path=='/api/totp/confirm':data=self.hub.store.factor_confirm(token,b.get('code'))
+                        else:data=self.hub.store.factor_manage(token,b.get('password'),b.get('code'),disable=self.path=='/api/totp/disable')
+                    finally:self.hub.kdf.release()
+                    self.hub.policy(token)
+                    return self.json(200,data)
                 if self.path=='/api/password':
                     if not self.hub.permit_attempt() or not self.hub.kdf.acquire(False):return self.error(429,'Intenta de nuevo')
-                    try:self.hub.store.change_password(token,b.get('old'),b.get('new'))
+                    try:self.hub.store.change_password(token,b.get('old'),b.get('new'),b.get('code'))
                     finally:self.hub.kdf.release()
                     self.drop_session_viewers(token)
                     self.hub.policy(token)

@@ -101,3 +101,5 @@ body.theater .remote{max-width:440px;width:100%;margin-inline:auto}
 .audit-result[data-outcome="denied"],.audit-result[data-outcome="error"]{color:#e0a76a}
 #auditMore{margin-top:12px}
 @media(max-width:480px){.audit-filters{grid-template-columns:1fr}}
+
+.totp-secret{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;padding:12px;background:var(--button);border:1px solid var(--line);border-radius:8px;color:var(--text);font-size:13px}

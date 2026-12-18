@@ -40,3 +40,7 @@ Alpha.4 CI #30: Python/JS passed; Docker build failed downloading four Ubuntu Py
 ## 0.4.0-alpha.5
 
 Pruebas del historial: migración sin pérdida de cuentas ni sesiones, acceso según rol, filtros y paginación, límites de tiempo y filas, anonimización de fallos de acceso, transacciones de cuenta, ciclo de reproducción HLS y directo, y ausencia de renovaciones duplicadas. Prueba física: véase [PREVIEW.md](docs/PREVIEW.md).
+
+## 0.4.0-beta.1
+
+Validar vectores RFC 6238, caducidad de enrolamiento, revocación, replay, recuperación concurrente de un uso, bloqueo persistente, cambios de contraseña, HTTP 428 sin cookie, acceso no autenticado y controles de origen. En dispositivo real activar TOTP con una cuenta secundaria, guardar códigos, probar login, recuperación y desactivación.

@@ -11,8 +11,7 @@ import multi
 import app
 
 class MultiHTTP(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
+    def setUp(cls):
         cls.tmp=tempfile.TemporaryDirectory()
         cls.store=accounts.Store(Path(cls.tmp.name)/'state')
         cls.store.bootstrap('shield','owner-password-long')
@@ -22,8 +21,7 @@ class MultiHTTP(unittest.TestCase):
         cls.thread=threading.Thread(target=cls.server.serve_forever)
         cls.thread.start()
 
-    @classmethod
-    def tearDownClass(cls):
+    def tearDown(cls):
         cls.server.shutdown();cls.server.server_close();cls.thread.join();cls.tmp.cleanup()
 
     def request(self,method,path,body=None,cookie=None,headers=None):
@@ -80,3 +78,28 @@ class MultiHTTP(unittest.TestCase):
         self.assertEqual(self.request('POST','/api/password',{'old':'owner-password-long','new':'new-owner-password-long'},owner)[0],200)
         self.assertEqual(self.request('GET','/api/me',cookie=owner)[0],401)
         self.login('shield','new-owner-password-long')
+
+    def test_totp_http(self):
+        import base64,time
+        owner=self.login('shield','owner-password-long')
+        status,body,_=self.request('POST','/api/users/create',{'name':'tester','password':'tester-password-long','role':'guest','permissions':['view']},owner)
+        self.assertEqual(status,201)
+        guest=self.login('tester','tester-password-long')
+        status,body,_=self.request('POST','/api/totp/begin',{'password':'tester-password-long'},guest)
+        self.assertEqual(status,200)
+        secret=base64.b32decode(json.loads(body)['secret'])
+        code=accounts.totp_code(secret,int(time.time()//30))
+        status,body,_=self.request('POST','/api/totp/confirm',{'code':code},guest)
+        self.assertEqual(status,200)
+        codes=json.loads(body)['recovery_codes']
+        status,body,headers=self.request('POST','/api/login',{'name':'tester','password':'tester-password-long'})
+        self.assertEqual(status,428)
+        self.assertTrue(json.loads(body)['factor_required'])
+        self.assertNotIn('Set-Cookie',headers)
+        status,body,headers=self.request('POST','/api/login',{'name':'tester','password':'tester-password-long','code':codes[0]})
+        self.assertEqual(status,200)
+        self.assertIn('Set-Cookie',headers)
+        self.assertEqual(self.request('GET','/api/totp',cookie=guest)[0],200)
+        self.assertEqual(self.request('GET','/api/totp')[0],401)
+        self.assertEqual(self.request('POST','/api/totp/disable',{'password':'tester-password-long','code':codes[1]},guest,headers={'Origin':'https://evil.invalid'})[0],403)
+        self.assertEqual(self.request('POST','/api/totp/disable',{'password':'tester-password-long','code':codes[1]},guest)[0],200)

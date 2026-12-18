@@ -134,7 +134,7 @@ $('userForm').addEventListener('submit',async e=>{
   $('newUserPassword').value='';await refreshUsers();message('Usuario guardado');
  }catch(e){message(e.message)}finally{accountBusy=false;$('saveUser').disabled=false}
 });
-$('passwordForm').addEventListener('submit',async e=>{e.preventDefault();try{await post('/api/password',{old:$('oldPassword').value,new:$('newPassword').value});stop();location.replace('/')}catch(e){message(e.message)}finally{$('oldPassword').value='';$('newPassword').value=''}});
+$('passwordForm').addEventListener('submit',async e=>{e.preventDefault();try{await post('/api/password',{old:$('oldPassword').value,new:$('newPassword').value,code:$('passwordCode').value.trim()});stop();location.replace('/')}catch(e){message(e.message)}finally{$('oldPassword').value='';$('newPassword').value='';$('passwordCode').value=''}});
 $('logout').addEventListener('click',async()=>{try{stop();await post('/api/logout',{});location.replace('/')}catch(e){message(e.message)}});
 $('revokeMine').addEventListener('click',async()=>{try{if(!identity)return;stop();await post('/api/users/revoke',{id:identity.id});location.replace('/')}catch(e){message(e.message)}});
 accountRefresh();setInterval(accountRefresh,8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)accountRefresh()});
@@ -144,7 +144,7 @@ const auditNames={bootstrap:'Creación del propietario',login:'Inicio de sesión
  sessions_revoke:'Revocación de sesiones',password_change:'Cambio de contraseña',privacy_on:'Modo privado activado',
  privacy_off:'Modo privado desactivado',delegate:'Cesión de mando',reclaim:'Fin de cesión de mando',
  viewer_kick:'Desconexión de espectador',direct_start:'Inicio de reproducción directa',direct_stop:'Fin de reproducción directa',
- hls_start:'Inicio de reproducción HLS',hls_stop:'Fin de reproducción HLS',remote:'Uso del mando',wake:'Despertar',power:'Encendido / suspensión'};
+ hls_start:'Inicio de reproducción HLS',hls_stop:'Fin de reproducción HLS',remote:'Uso del mando',wake:'Despertar',power:'Encendido / suspensión',totp_enable:'Activación de 2FA',totp_disable:'Desactivación de 2FA',recovery_rotate:'Renovación de códigos',recovery_use:'Uso de código de recuperación'};
 const auditResults={ok:'Correcto',denied:'Denegado',error:'Error'};
 let auditCursor=null,auditBusy=false;
 for(const [value,name] of Object.entries(auditNames)){
@@ -184,3 +184,49 @@ $('auditEvent').addEventListener('change',()=>refreshAudit());
 $('auditOutcome').addEventListener('change',()=>refreshAudit());
 $('auditMore').addEventListener('click',()=>refreshAudit(true));
 $('accountToggle').addEventListener('click',()=>refreshAudit());
+
+let totpBusy=false,totpActive=false;
+function clearTotpSetup(){
+ $('totpSecret').textContent='';$('totpConfirmCode').value='';$('totpConfirm').hidden=true;
+}
+function clearRecovery(){ $('totpCodes').textContent='';$('totpRecovery').hidden=true; }
+function showRecovery(codes){
+ $('totpCodes').textContent=codes.join('\n');$('totpRecovery').hidden=false;
+}
+async function refreshTotp(){
+ const data=await getAccount('/api/totp');totpActive=data.enabled;
+ $('totpStatus').textContent=data.enabled?'Activado · '+data.recovery_remaining+' códigos de recuperación disponibles':'Desactivado · puedes activar el doble factor.';
+ $('totpManage').hidden=false;$('totpBegin').hidden=data.enabled;
+ $('totpRotate').hidden=!data.enabled;$('totpDisable').hidden=!data.enabled;
+ $('totpManageCodeLabel').hidden=!data.enabled;$('totpManageCode').disabled=!data.enabled;$('totpManageCode').required=data.enabled;
+ $('passwordFactor').hidden=!data.enabled;$('passwordCode').disabled=!data.enabled;$('passwordCode').required=data.enabled;
+}
+async function runTotp(work){
+ if(totpBusy)return;totpBusy=true;
+ const buttons=$('totpPanel').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+ try{await work()}catch(e){message(e.message+' · Comprueba la contraseña, el código y la hora del dispositivo. Si has alcanzado el límite, espera cinco minutos.')}
+ finally{totpBusy=false;buttons.forEach(b=>b.disabled=false);$('totpPassword').value='';$('totpManageCode').value='';$('totpConfirmCode').value=''}
+}
+$('totpManage').addEventListener('submit',e=>{e.preventDefault();if(totpActive)return;runTotp(async()=>{
+ const data=await post('/api/totp/begin',{password:$('totpPassword').value});clearRecovery();
+ $('totpSecret').textContent=data.secret;$('totpConfirm').hidden=false;$('totpConfirmCode').focus();
+})});
+$('totpConfirm').addEventListener('submit',e=>{e.preventDefault();runTotp(async()=>{
+ const data=await post('/api/totp/confirm',{code:$('totpConfirmCode').value.trim()});clearTotpSetup();
+ showRecovery(data.recovery_codes);await refreshTotp();message('Doble factor activado. Guarda los códigos.');
+})});
+$('totpCancel').addEventListener('click',clearTotpSetup);
+$('totpDone').addEventListener('click',clearRecovery);
+async function manageTotp(disable){
+ if(!$('totpManage').reportValidity())return;
+ if(!confirm(disable?'¿Desactivar el doble factor?':'¿Renovar los códigos? Los anteriores dejarán de funcionar.'))return;
+ return runTotp(async()=>{
+  const data=await post(disable?'/api/totp/disable':'/api/totp/recovery',{password:$('totpPassword').value,code:$('totpManageCode').value.trim()});
+  clearTotpSetup();clearRecovery();if(!disable)showRecovery(data.recovery_codes);
+  await refreshTotp();message(disable?'Doble factor desactivado':'Códigos renovados. Guárdalos.');
+ });
+}
+$('totpDisable').addEventListener('click',()=>manageTotp(true));
+$('totpRotate').addEventListener('click',()=>manageTotp(false));
+$('accountToggle').addEventListener('click',()=>refreshTotp().catch(e=>message(e.message)));
+$('accountClose').addEventListener('click',()=>{clearTotpSetup();clearRecovery();$('totpPassword').value='';$('totpManageCode').value='';$('passwordCode').value=''});

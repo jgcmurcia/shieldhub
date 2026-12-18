@@ -1,6 +1,8 @@
 # Seguridad y límites de confianza
 
-**Rama alpha.5:** historial SQLite local, alcance de lectura propietario/todas las cuentas y resto/solo acciones propias; límites de 30 días visibles y 10.000 registros, sin IP, secretos, medios ni pulsaciones individuales. No es un registro inmutable; los eventos en vivo son de mejor esfuerzo.
+**Rama beta.1:** TOTP local opcional por usuario (RFC 6238), protección contra reutilización del intervalo aceptado, códigos aleatorios de recuperación de un uso de 128 bits almacenados mediante SHA-256, bloqueo persistente temporal tras cinco errores y reautenticación para cambios sensibles. La semilla TOTP está en el volumen SQLite privado, sin cifrado adicional de aplicación. La protección depende del aislamiento del host. No bajar de versión con 2FA activado.
+
+**Desde alpha.5:** historial SQLite local, alcance de lectura propietario/todas las cuentas y resto/solo acciones propias; límites de 30 días visibles y 10.000 registros, sin IP, secretos, medios ni pulsaciones individuales. No es un registro inmutable; los eventos en vivo son de mejor esfuerzo.
 
 **Desde alpha.4:** autenticación mediante cookie Secure/HttpOnly/SameSite Strict, sesiones SQLite, prioridad y revocación por usuario. El directo comparte una captura con colas acotadas y filtrado de audio por permiso; HLS exige leases de la sesión y comprueba la generación. El modo privado persiste y restringe vídeo/audio/mando al propietario; al alternarlo se invalidan todas las reproducciones. La cesión temporal no eleva privilegios. HLS vincula cada reproducción a la cookie; una reproducción expulsada no se renueva automáticamente. Solo LAN con HTTPS y las reglas de red existentes. Validación física y auditoría final pendientes. Véase [PREVIEW.md](docs/PREVIEW.md). Las referencias a HTTP Basic de abajo corresponden a la serie 0.3.
 
