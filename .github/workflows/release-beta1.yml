@@ -1,0 +1,41 @@
+name: Publish Shield Hub beta.1
+on:
+  push:
+    branches: ['release/0.4.0-beta.1']
+    paths: ['.github/workflows/release-beta1.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'jgcmurcia/shieldhub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish the tested revision as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: jgcmurcia/shieldhub
+          REVISION: 06d8be9c4c7f08e2016a56b163fd1f9511417572
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/jgcmurcia/shieldhub/actions/runs/50383306441 --jq '.head_sha + ":" + .conclusion')" = "$REVISION:success"
+          cat > notes.md <<'NOTES'
+          ### What's new
+          - Optional per-account TOTP with verified manual enrollment (6 digits, 30 seconds, SHA-1).
+          - Ten single-use recovery codes, stored only as hashes.
+          - Persistent five-minute cooldown after five incorrect second-factor attempts, replay prevention and reauthentication for security actions.
+          - Account history records security changes without recording secrets.
+          - Preserves shared streaming, control delegation, private mode and local accounts.
+          
+          ### Docker · linux/amd64
+          ```yaml
+          image: ghcr.io/jgcmurcia/shieldhub:0.4.0-beta.1
+          ```
+          Back up the private accounts volume before upgrading. Existing accounts keep their settings and TOTP is off initially. In **Cuenta → Mi cuenta → Autenticación de doble factor**, test enrollment with a secondary account first. Save the recovery codes securely. No QR generator is included; add the key manually in your authenticator.
+          
+          **Important:** Do not downgrade when TOTP is enabled; earlier builds do not enforce it. The seed is stored in the protected SQLite volume without application-level encryption. TV + web simultaneous audio is still pending. Physical verification of this beta remains pending.
+          
+          [Preview documentation](https://github.com/jgcmurcia/shieldhub/blob/v0.4.0-beta.1/docs/PREVIEW.md) · [Verified build](https://github.com/jgcmurcia/shieldhub/actions/runs/50383306441)
+          NOTES
+          gh release create v0.4.0-beta.1 --target "$REVISION" --prerelease --latest=false --title 'Shield Hub v0.4.0-beta.1 · Two-factor authentication' --notes-file notes.md
