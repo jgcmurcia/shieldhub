@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.4.0-alpha.5 — Local activity history
+- Retry refused HTTPS connections for the three pinned release downloads; keep TLS, bounded retries and mandatory SHA-256 verification.
 - Bounded SQLite activity log: 30 days or 10,000 events, automatic schema migration.
 - Owner sees all records; other users see only their own actions. Filter by action and result, with paginated history.
 - Transactional account and privacy events; best-effort live playback, delegation, viewer and remote activity events. Ordinary remote activity is sampled, not a keystroke log. No media, IP addresses, passwords, tokens or raw requests in the history.

@@ -19,6 +19,16 @@ class SupplyChain(unittest.TestCase):
                 subprocess.run(['sh', '-n', '-c', line[4:]], check=True)
                 self.assertNotRegex(line, r'\b(?:npm|npx)\s+(?:install|ci|exec)')
 
+    def test_official_downloads_retry_connection_refused_without_weakening_hashes(self):
+        root=Path(__file__).resolve().parents[1]
+        for name,count in [('Dockerfile',2),('.github/workflows/ci.yml',1)]:
+            lines=[line for line in (root/name).read_text().splitlines() if 'curl ' in line and 'https://github.com/' in line]
+            self.assertEqual(len(lines),count)
+            for line in lines:
+                self.assertIn("--proto '=https' --proto-redir '=https'",line)
+                self.assertIn('--retry 4 --retry-connrefused --retry-max-time 180 --connect-timeout 15 --max-time 120',line)
+            self.assertIn('sha256sum -c -',(root/name).read_text())
+
     def test_apt_refreshes_on_failure_and_fails_closed(self):
         import os
         import tempfile
