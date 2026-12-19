@@ -12,6 +12,8 @@
 
 # Shield Hub
 
+> **Preview branch 0.4.0-beta.2** — Audio stays on the TV by default. Choose web-only with confirmation or try TV + web on Android 13 and later. Shared viewing, accounts, two-factor authentication, control delegation, private mode and activity history remain available. See [preview deployment and limitations](docs/PREVIEW.md). The stable instructions below describe the 0.3 series.
+
 **A private, browser-based command center for NVIDIA Shield TV.** Watch and control your device over your own network, without a cloud media relay or mandatory external account.
 
 Shield Hub combines the official scrcpy 4.1 server with direct H.264 delivery over authenticated HTTPS and WebCodecs decoding in compatible browsers. Its responsive interface brings the video, remote control and power controls together in one place.

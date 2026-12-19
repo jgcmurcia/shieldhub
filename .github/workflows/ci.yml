@@ -1,7 +1,7 @@
 name: Shield Hub CI
 on:
   push:
-    branches: [main]
+    branches: [main, feature/multiuser-auth]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -42,32 +42,44 @@ jobs:
           nft --version
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
-      - name: JavaScript syntax
-        run: node --check web/app.js && node --check web/direct.js && node --check web/sw.js
+      - name: JavaScript syntax and audio controls
+        run: node --check web/app.js && node --check web/direct.js && node --check web/sw.js && node --check web/login.js && node --check web/account.js && node --check web/audio.js && node --test tests/audio.test.js
       - name: Build Docker image
         run: |
           version="$(cat VERSION)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          case "$GITHUB_REF" in
+            refs/heads/main) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1 ;;
+            refs/heads/feature/multiuser-auth) [[ "$version" =~ ^0\.4\.[0-9]+-(alpha|beta|rc)\.[1-9][0-9]*$ ]] || exit 1 ;;
+            *) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]] || exit 1 ;;
+          esac
           docker build --pull --no-cache --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t shieldhub:ci -t "shieldhub:$version" .
       - name: Container smoke test
         run: |
           set -e
           secret="$(mktemp)"
           tls="$(mktemp -d)"
+          state="$(mktemp -d)"
+          sudo chown 10001:10001 "$state"
+          chmod 700 "$tls"
+          sudo chmod 700 "$state"
           chmod 755 "$tls"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tls/server.key" -out "$tls/server.crt"
           chmod 644 "$tls/server.key" "$tls/server.crt"
           chmod 644 "$secret"
           openssl rand -hex 32 > "$secret"
-          trap 'docker rm -f shieldhub-ci >/dev/null 2>&1 || true; rm -f "$secret"; rm -rf "$tls"' EXIT
-          docker run -d --name shieldhub-ci --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001 --tmpfs /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700 -e SHIELD=192.168.1.100:5555 -e PUBLIC_ORIGIN=https://shield.example.invalid -v "$secret:/run/shield-password:ro" -v "$tls:/run/shield-tls:ro" -p 127.0.0.1:18097:8097 shieldhub:ci
+          trap 'docker rm -f shieldhub-ci >/dev/null 2>&1 || true; rm -f "$secret"; rm -rf "$tls"; sudo rm -rf "$state"' EXIT
+          docker run -d --name shieldhub-ci --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=32m,uid=10001,gid=10001 --tmpfs /live:rw,nosuid,nodev,noexec,size=192m,uid=10001,gid=10001,mode=0700 -v "$state:/state" -e SHIELD=192.168.1.100:5555 -e PUBLIC_ORIGIN=https://shield.example.invalid -v "$secret:/run/shield-password:ro" -v "$tls:/run/shield-tls:ro" -p 127.0.0.1:18097:8097 shieldhub:ci
           for i in {1..20}; do curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health && break; sleep 1; done
           curl --cacert "$tls/server.crt" -fsS https://127.0.0.1:18097/health
-          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18097/)" = 401
-          curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/ > /dev/null
-          curl --cacert "$tls/server.crt" -fsS -u "shield:$(cat "$secret")" https://127.0.0.1:18097/hls.min.js -o "$tls/hls.js"
+          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18097/api/me)" = 401
+          test "$(curl --cacert "$tls/server.crt" -s -o /dev/null -w '%{http_code}' -u "shield:$(cat "$secret")" https://127.0.0.1:18097/api/me)" = 401
+          python3 -c 'import json,sys; print(json.dumps({"name":"shield","password":open(sys.argv[1]).read().strip()}))' "$secret" | curl --cacert "$tls/server.crt" -fsS -c "$tls/cookies" -H 'Origin: https://shield.example.invalid' -H 'X-Shield-Control: 1' -H 'Content-Type: application/json' --data-binary @- https://127.0.0.1:18097/api/login >/dev/null
+          curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/api/me | python3 -c 'import json,sys; assert json.load(sys.stdin)["user"]["role"]=="owner"'
+          curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/hls.min.js -o "$tls/hls.js"
           test -s "$tls/hls.js"
           node --check "$tls/hls.js"
+          curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/audio.js -o "$tls/audio.js"
+          cmp web/audio.js "$tls/audio.js"
       - name: Verify read-only ADB key
         run: bash deploy/test-adb-key.sh
       - name: Verify candidate container remux
@@ -78,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/trivy.tar.gz"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$archive"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 4 --retry-connrefused --retry-max-time 180 --connect-timeout 15 --max-time 120 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$archive"
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  '"$archive" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/shield-tools"
           tar -xzf "$archive" -C "$RUNNER_TEMP/shield-tools" trivy
@@ -107,7 +119,7 @@ jobs:
       - name: Source secret scan
         run: trivy fs --scanners secret --ignorefile /dev/null --exit-code 1 --skip-dirs .git --timeout 3m .
       - name: Package exact audited image and deployment sources
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/multiuser-auth')
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -119,7 +131,7 @@ jobs:
           cp sbom.cdx.json trivy-report.json dist/
           (cd dist && sha256sum IMAGE_ID REVISION shieldhub-source.tar.gz shieldhub-image.tar.gz sbom.cdx.json trivy-report.json > SHA256SUMS)
       - name: Upload audited deployment bundle
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/multiuser-auth')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node 24
         with:
           name: shieldhub-docker-amd64
@@ -128,7 +140,7 @@ jobs:
           retention-days: 30
   publish-ghcr:
     needs: test-build-scan
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/multiuser-auth')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -147,7 +159,11 @@ jobs:
           test "$(cat REVISION)" = "$GITHUB_SHA"
           docker load -i shieldhub-image.tar.gz
           version="$(tar -xOzf shieldhub-source.tar.gz VERSION)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          case "$GITHUB_REF" in
+            refs/heads/main) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1 ;;
+            refs/heads/feature/multiuser-auth) [[ "$version" =~ ^0\.4\.[0-9]+-(alpha|beta|rc)\.[1-9][0-9]*$ ]] || exit 1 ;;
+            *) [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]] || exit 1 ;;
+          esac
           test "$(docker image inspect "shieldhub:$version" --format '{{.Id}}')" = "$(cat IMAGE_ID)"
           test "$(docker image inspect "shieldhub:$version" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
           echo "VERSION=$version" >> "$GITHUB_ENV"

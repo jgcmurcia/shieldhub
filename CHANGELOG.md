@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.4.0-beta.2 — Audio destination
+- Direct and HLS start with TV audio and video-only web playback by default. Web-only forwarding requires explicit confirmation on a new capture.
+- Offer experimental TV + web duplication after detecting Android 13 or later by ADB. Apps can opt out. Failed duplication never switches to exclusive web audio.
+- Keep the audio route fixed for shared viewers. Direct viewers may opt out of receiving audio. Existing account settings and volumes are unchanged.
+
+## 0.4.0-beta.1 — Two-factor authentication
+- Optional per-account TOTP, verified enrollment and ten one-time recovery codes.
+- Replay prevention, persistent five-attempt cooldown, second factor for password changes and reauthentication for security settings.
+- No media engine or runtime dependency changes. Do not downgrade with TOTP enabled: older versions do not enforce it.
+
+## 0.4.0-alpha.5 — Local activity history
+- Retry refused HTTPS connections for the three pinned release downloads; keep TLS, bounded retries and mandatory SHA-256 verification.
+- Bounded SQLite activity log: 30 days or 10,000 events, automatic schema migration.
+- Owner sees all records; other users see only their own actions. Filter by action and result, with paginated history.
+- Transactional account and privacy events; best-effort live playback, delegation, viewer and remote activity events. Ordinary remote activity is sampled, not a keystroke log. No media, IP addresses, passwords, tokens or raw requests in the history.
+- No new runtime dependencies or changes to transport, audio or network rules.
+
+## 0.4.0-alpha.4 — Temporary control and privacy
+- Docker build retries transient APT failures with fresh signed indexes (three bounded attempts). A persistent failure still prevents publication.
+- Session-bound, expiring ordinary-remote delegation between present permitted users; priority and special commands stay protected.
+- Persistent owner-only private mode, invalidating every playback generation at both transitions.
+- Scoped individual viewer management; per-playback authenticated HLS routes and explicit join vs renewal. Kicking one viewer does not revoke the account or interrupt the others.
+- Same dependencies, LAN restrictions and account volume. Physical verification pending.
+
+## 0.4.0-alpha.3 — Shared capture preview
+- One scrcpy source shared by up to eight direct or HLS playback connections; independent bounded queues, codec/keyframe setup for late joins and slow viewer isolation.
+- Per-viewer direct audio filtering; authenticated HLS leases with video-only mode and generation isolation. Existing accounts, priority, LAN restrictions and dependencies preserved.
+- Viewer count and active-engine/profile adoption; stopping a viewer does not stop the rest. Physical multi-viewer/audio tests pending. Mixed engines and TV/web audio duplication remain unsupported.
+
+## 0.4.0-alpha.2 — Cookie-authenticated local accounts preview
+- Local accounts, roles, session cookies, priority control, permissions, revocation and account UI.
+
 ## 0.3.2 — Supply-chain hardening candidate
 - Node 24 GitHub actions pinned by commit SHA; no persisted checkout credentials.
 - Remove npm and Node build stage; official hls.js release archive verified before extracting the same-version bundle. OSV exact-version gate.

@@ -1,6 +1,6 @@
 services:
   shieldhub:
-    image: shieldhub:0.3.2
+    image: shieldhub:0.4.0-beta.2
     pull_policy: never
     container_name: shieldhub-live
     # Managed by shieldhub.service AFTER firewall setup. Do not change to unless-stopped.
@@ -28,6 +28,11 @@ services:
         source: /srv/docker/shieldhub-live/tls
         target: /run/shield-tls
         read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/docker/shieldhub-live/accounts
+        target: /state
         bind:
           create_host_path: false
     tmpfs:

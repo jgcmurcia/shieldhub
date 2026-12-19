@@ -26,3 +26,31 @@ Directo: fixtures de framing de scrcpy 4.1 (incluido session metadata), audio, v
 
 ## 0.3.1
 Prueba automatizada del comando Wake 224 y controles HTML. Pruebas visuales pendientes en Brave escritorio, móvil vertical/horizontal y pantalla completa. Confirmar despertar desde reposo real, conservación de preferencias y ausencia de regresiones en directo 1080p/60. El comando Wake requiere ADB accesible y no confirma por sí solo el estado de pantalla.
+
+## 0.4.0-alpha.3
+Pruebas automatizadas de fan-out con fuente simulada, configuración y keyframe para nuevas conexiones, aislamiento de espectadores lentos, límites, filtrado AAC, control de acceso a segmentos, expiración/stop de leases, revocación durante directo, exclusión de motores y limpieza al salir el último. Remux sintético FFmpeg verifica que el modo sin audio excluye AAC incluso con fuente audiovisual. Pendiente CI de imagen, prueba física con varios navegadores y medición de rendimiento.
+
+## 0.4.0-alpha.4
+Pruebas HTTP con ADB simulado de cesión, expiración, prioridad, revocación, heartbeat, sesiones nuevas, recuperación y separación de funciones especiales; modo privado persistente, transición de generaciones HLS, bloqueo de administradores, limpieza de directo y expulsión individual con otros espectadores activos. Comprobar playlists con segmentos relativos a las URLs por reproducción. Pendientes CI y pruebas físicas.
+
+Validación local alpha.4: pruebas unittest (incluido FFmpeg sintético) y migración de SQLite y sintaxis de los cinco JavaScript correcta. Se intentó un smoke test Chromium de la nueva interfaz, pero el ejecutable del navegador no está instalado en este entorno; no se declara válida la interacción visual real.
+
+Alpha.4 CI #30: Python/JS passed; Docker build failed downloading four Ubuntu Python 3.12 packages with HTTP 404. Added bounded fresh-index APT retry for both image stages. Mock tests verify recovery, three-attempt failure, and refusal to continue after index update failure. The exact image still requires full CI and the unchanged security gate.
+
+## 0.4.0-alpha.5
+
+Pruebas del historial: migración sin pérdida de cuentas ni sesiones, acceso según rol, filtros y paginación, límites de tiempo y filas, anonimización de fallos de acceso, transacciones de cuenta, ciclo de reproducción HLS y directo, y ausencia de renovaciones duplicadas. Prueba física: véase [PREVIEW.md](docs/PREVIEW.md).
+
+## 0.4.0-beta.1
+
+Validar vectores RFC 6238, caducidad de enrolamiento, revocación, replay, recuperación concurrente de un uso, bloqueo persistente, cambios de contraseña, HTTP 428 sin cookie, acceso no autenticado y controles de origen. En dispositivo real activar TOTP con una cuenta secundaria, guardar códigos, probar login, recuperación y desactivación.
+
+## 0.4.0-beta.2
+
+Ejecutar `python3 -m unittest discover -s tests -v` y `node --test tests/audio.test.js`. Las pruebas simulan la detección de Android, comprueban los argumentos de scrcpy en ambos motores y verifican los permisos y la confirmación al iniciar una captura.
+
+Prueba física pendiente en Directo y HLS con contenido que permita capturas.
+
+1. Reproducir un vídeo con sonido en la TV. Abrir la web, dejar Solo TV e iniciar el directo. Verificar que la TV sigue sonando y la web solo muestra vídeo.
+2. Detener, elegir Solo web y cancelar el aviso. La selección debe volver a Solo TV y no debe empezar la captura. Repetir y aceptar cuando se pueda silenciar la tele. Comprobar AAC, un segundo espectador y el retorno del sonido al cerrar la última sesión.
+3. En Android 11 o 12 comprobar que no se ofrece TV + web. En Android 13 o superior probar TV + web con una aplicación compatible y otra que excluya su audio. Verificar que en ninguno de los casos se activa Solo web automáticamente.
