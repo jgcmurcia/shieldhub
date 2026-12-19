@@ -1,0 +1,40 @@
+name: Publish Shield Hub beta.2
+on:
+  push:
+    branches: ['release/0.4.0-beta.2']
+    paths: ['.github/workflows/release-beta2.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'jgcmurcia/shieldhub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish the tested revision as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: jgcmurcia/shieldhub
+          REVISION: 7b822f3dbd3b7384e848d33880cf01c3413636a7
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/jgcmurcia/shieldhub/actions/runs/50483804207 --jq '.head_sha + ":" + .conclusion')" = "$REVISION:success"
+          cat > notes.md <<'NOTES'
+          ### Audio destination
+          - **Solo TV** is the default for new Direct and HLS captures. The web viewer gets video while audio stays on the TV.
+          - **Solo web** requires confirmation before forwarding audio and silencing the TV. Android 11 devices must be awake and unlocked for audio capture.
+          - **TV + web** is offered when Shield Hub detects Android 13 or later over ADB. Duplication is experimental and apps may opt out. It never falls back to exclusive web audio automatically.
+          - Joining a stream cannot change its audio destination. Stop playback for all web viewers before switching the shared route.
+          
+          ### Docker · linux/amd64
+          ```yaml
+          image: ghcr.io/jgcmurcia/shieldhub:0.4.0-beta.2
+          ```
+          Keep the existing beta.1 mounts and settings. Back up the private accounts volume before upgrading. Keep TOTP enabled on compatible builds only and avoid downgrading to versions without two-factor support.
+          
+          The Android version and capture commands were tested with simulated devices. Physical verification on Shield hardware is still pending.
+          
+          [Preview and test instructions](https://github.com/jgcmurcia/shieldhub/blob/v0.4.0-beta.2/docs/PREVIEW.md) · [Verified build](https://github.com/jgcmurcia/shieldhub/actions/runs/50483804207)
+          NOTES
+          gh release create v0.4.0-beta.2 --target "$REVISION" --prerelease --latest=false --title 'Shield Hub v0.4.0-beta.2 · Audio destination' --notes-file notes.md
