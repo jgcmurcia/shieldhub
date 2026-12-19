@@ -1,4 +1,10 @@
-# Validación 0.2.0
+# Validación de Shield Hub 0.4.0
+
+El candidato estable conserva los motores de beta.2. Ejecuta `python3 -m unittest discover -s tests -v` y `node --test tests/audio.test.js`. La prueba de versión compara el panel y Compose con `VERSION`. El CI de main construye y comprueba la imagen, verifica el aislamiento y publica en GHCR solo si supera sus controles.
+
+La prueba física de esta compilación en Brave con una Shield sigue pendiente. Consulta la [lista de comprobaciones](docs/PREVIEW.md#prueba-física-recomendada) y los casos de audio al final de este documento. Los resultados históricos siguientes corresponden a sus versiones respectivas.
+
+## Validación 0.2.0
 
 En el paquete previo se ejecutó python -m unittest discover -s tests -v: 8 pruebas OK. Incluye servidor HTTP real en loopback (auth, CSRF, validación de entradas, sesiones, lista de comandos; ADB simulado) y FIFO Matroska -> HLS real con FFmpeg, fuente sintética H.264/AAC y comprobación con ffprobe. node --check web/app.js y node --check web/sw.js: OK. El repositorio debe volver a ejecutar estas pruebas; el test FFmpeg no valida que scrcpy pueda escribir a FIFO en la Shield.
 

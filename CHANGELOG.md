@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — Shared viewing and local accounts (2026-12-19)
+
+- Promotes beta.2 without changing its playback engine, permissions or database schema.
+- Up to eight viewers share one Direct or HLS capture. Owners can use private mode, manage accounts and delegate the remote temporarily.
+- Local cookie sessions, optional TOTP, recovery codes and a bounded activity history replace the previous single Basic login.
+- TV audio is the default. Web-only forwarding requires confirmation. Experimental duplication requires Android 13 or later and app support.
+- Keep the beta.2 account volume. For 0.3 upgrades, add the private `/state` mount before starting. See the [installation guide](deploy/INSTALL.md).
+
 ## 0.4.0-beta.2 — Audio destination
 - Direct and HLS start with TV audio and video-only web playback by default. Web-only forwarding requires explicit confirmation on a new capture.
 - Offer experimental TV + web duplication after detecting Android 13 or later by ADB. Apps can opt out. Failed duplication never switches to exclusive web audio.

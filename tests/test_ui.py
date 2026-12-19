@@ -29,3 +29,11 @@ class UI(unittest.TestCase):
         version = (root / 'VERSION').read_text().strip()
         self.assertRegex(version, r'\A[0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?\Z')
         self.assertIn(f'Versión <b>{version}</b>', html)
+
+    def test_release_identity(self):
+        root = Path(__file__).resolve().parents[1]
+        version = (root / 'VERSION').read_text().strip()
+        self.assertIn(f'    image: shieldhub:{version}\n', (root / 'compose.yaml').read_text())
+        if '-' not in version:
+            html = (root / 'web/index.html').read_text()
+            self.assertNotRegex(html, r'\b(?:ALPHA|BETA|RC)\b')
