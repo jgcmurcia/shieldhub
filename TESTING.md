@@ -44,3 +44,13 @@ Pruebas del historial: migración sin pérdida de cuentas ni sesiones, acceso se
 ## 0.4.0-beta.1
 
 Validar vectores RFC 6238, caducidad de enrolamiento, revocación, replay, recuperación concurrente de un uso, bloqueo persistente, cambios de contraseña, HTTP 428 sin cookie, acceso no autenticado y controles de origen. En dispositivo real activar TOTP con una cuenta secundaria, guardar códigos, probar login, recuperación y desactivación.
+
+## 0.4.0-beta.2
+
+Ejecutar `python3 -m unittest discover -s tests -v` y `node --test tests/audio.test.js`. Las pruebas simulan la detección de Android, comprueban los argumentos de scrcpy en ambos motores y verifican los permisos y la confirmación al iniciar una captura.
+
+Prueba física pendiente en Directo y HLS con contenido que permita capturas.
+
+1. Reproducir un vídeo con sonido en la TV. Abrir la web, dejar Solo TV e iniciar el directo. Verificar que la TV sigue sonando y la web solo muestra vídeo.
+2. Detener, elegir Solo web y cancelar el aviso. La selección debe volver a Solo TV y no debe empezar la captura. Repetir y aceptar cuando se pueda silenciar la tele. Comprobar AAC, un segundo espectador y el retorno del sonido al cerrar la última sesión.
+3. En Android 11 o 12 comprobar que no se ofrece TV + web. En Android 13 o superior probar TV + web con una aplicación compatible y otra que excluya su audio. Verificar que en ninguno de los casos se activa Solo web automáticamente.

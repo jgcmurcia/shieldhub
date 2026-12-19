@@ -21,6 +21,9 @@ class UI(unittest.TestCase):
         self.assertEqual(len(parser.ids), len(set(parser.ids)))
         for x in ('wake', 'autoWake', 'fit', 'fullFit', 'exitFullscreen', 'theater', 'display', 'directCanvas', 'privacyToggle', 'delegateForm', 'reclaimControl', 'viewerList', 'auditEvent', 'auditOutcome', 'auditList', 'auditMore', 'auditRefresh', 'totpStatus', 'totpManage', 'totpConfirm', 'totpRecovery', 'passwordCode'):
             self.assertIn(x, parser.ids)
+        self.assertIn('audioHint',parser.ids)
+        self.assertIn('<option value="off" selected>Solo TV</option>',html)
+        self.assertLess(html.index('src="/audio.js"'),html.index('src="/app.js"'))
         self.assertIn('data-fit="contain"', html)
         self.assertIn('<option selected value="1080-60">', html)
         version = (root / 'VERSION').read_text().strip()

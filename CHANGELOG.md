@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-beta.2 — Audio destination
+- Direct and HLS start with TV audio and video-only web playback by default. Web-only forwarding requires explicit confirmation on a new capture.
+- Offer experimental TV + web duplication after detecting Android 13 or later by ADB. Apps can opt out. Failed duplication never switches to exclusive web audio.
+- Keep the audio route fixed for shared viewers. Direct viewers may opt out of receiving audio. Existing account settings and volumes are unchanged.
+
 ## 0.4.0-beta.1 — Two-factor authentication
 - Optional per-account TOTP, verified enrollment and ten one-time recovery codes.
 - Replay prevention, persistent five-attempt cooldown, second factor for password changes and reauthentication for security settings.

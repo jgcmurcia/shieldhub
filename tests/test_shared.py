@@ -120,7 +120,7 @@ class SharedHTTP(unittest.TestCase):
     def lease(self,token,client,profile=None,audio=None,start=True):
         body={'client':client,'start':start}
         if profile:body['profile']=profile
-        if audio:body['audio']=audio
+        if audio:body.update(audio=audio,web_confirmed=audio in ('auto','aac'))
         return self.request('POST','/api/lease',token,body)
 
     def media_url(self,token,client,gen='a'*16):
@@ -135,6 +135,44 @@ class SharedHTTP(unittest.TestCase):
         self.hub.generation=gen
         self.hub.generation_config=(self.hub.profile,mode)
         return gen
+
+    def test_audio_probe_permissions_and_consent(self):
+        path='/api/audio/capabilities'
+        with patch.object(self.hub,'connect',return_value=True) as connect, patch.object(self.hub,'adb',return_value=Mock(returncode=0,stdout=b'30\n')):
+            self.assertEqual(self.request('POST',path,'',{})[0],401)
+            self.assertEqual(self.request('POST',path,self.silent,{})[0],403)
+            connect.assert_not_called()
+            for sdk in (None,30):
+                if sdk:
+                    status,body=self.request('POST',path,self.family,{})
+                    self.assertEqual(status,200)
+                    self.assertEqual(json.loads(body),{'sdk':30,'duplicate':False})
+                for endpoint in ('/api/direct','/api/lease'):
+                    data={'profile':'1080-60','client':'f'*32,'start':True}
+                    for mode,consent in [('dup',True),('auto',False),('aac',1),('auto','true')]:
+                        body=dict(data,audio=mode,web_confirmed=consent)
+                        self.assertEqual(self.request('POST',endpoint,self.owner,body)[0],409)
+                    self.assertEqual(self.request('POST',endpoint,self.silent,dict(data,audio='auto',web_confirmed=True))[0],403)
+            self.assertIsNone(self.hub.capture_status())
+
+    def test_hls_audio_default_duplication_and_last_viewer(self):
+        a,b='a'*32,'b'*32
+        self.assertEqual(self.lease(self.owner,a)[0],200)
+        self.assertEqual(self.hub.audio_mode,'off')
+        self.assertEqual(self.lease(self.family,b,audio='auto')[0],409)
+        self.assertEqual(self.hub.audio_mode,'off')
+        self.request('POST','/api/stop',self.owner,{'client':a})
+        with patch.object(self.hub,'connect',return_value=True), patch.object(self.hub,'adb',return_value=Mock(returncode=0,stdout=b'33\n')):
+            self.assertTrue(json.loads(self.request('POST','/api/audio/capabilities',self.owner,{})[1])['duplicate'])
+        self.assertEqual(self.lease(self.owner,a,audio='dup')[0],200)
+        self.assertEqual(self.lease(self.owner,a,start=False)[0],200)
+        self.assertEqual(self.lease(self.family,b,audio='auto')[0],409)
+        self.assertEqual(self.lease(self.family,b,audio='dup')[0],200)
+        self.assertEqual(self.hub.audio_mode,'dup')
+        self.request('POST','/api/stop',self.owner,{'client':a})
+        self.request('POST','/api/stop',self.family,{'client':b})
+        self.assertEqual(self.lease(self.family,b)[0],200)
+        self.assertEqual(self.hub.audio_mode,'off')
 
     def test_audit_http_scopes_and_hls_lifecycle(self):
         def read(token,query=''):
@@ -214,7 +252,7 @@ class SharedHTTP(unittest.TestCase):
             started.append(capture)
         def fake_close(capture):capture.stop.set()
         def open_view(token,profile,audio):
-            c,r=self.open('POST','/api/direct',token,{'profile':profile,'audio':audio})
+            c,r=self.open('POST','/api/direct',token,{'profile':profile,'audio':audio,'web_confirmed':True})
             self.connections.append((c,r))
             self.assertEqual(r.status,200)
             return c,r

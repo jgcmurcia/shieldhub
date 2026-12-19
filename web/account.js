@@ -32,15 +32,14 @@ async function accountRefresh(){
   quality.disabled=!s.controls.quality||!!(sharedCapture&&(!active||sharedCapture.viewers>1));
   if(!active&&sharedCapture)quality.value=sharedCapture.profile;
   else if(!active&&!s.controls.quality)quality.value='1080-60';
-  if(!identity.permissions.includes('audio')){audio.value='off';audio.disabled=true}
-  else {audio.disabled=!!(active&&sharedCapture&&sharedCapture.transport==='hls'&&sharedCapture.viewers>1)}
+  audioRoute.update(viewAllowed&&identity.permissions.includes('audio'),sharedCapture);
   transport.disabled=!!(sharedCapture&&!active);
   if(!active&&sharedCapture)transport.value=sharedCapture.transport;
   else if(!active&&!ShieldDirect.supported())transport.value='hls';
   if(!viewAllowed){if(active)stop();$('start').disabled=true;
    if(privacyEnabled){$('message').textContent='El propietario ha activado el modo privado.';state('idle','Modo privado activo.')}
   }
-  else if(!active&&!startBusy){$('start').disabled=false;if($('message').textContent==='El propietario ha activado el modo privado.')$('message').textContent='Inicia la transmisión para ver y escuchar la Shield.'}
+  else if(!active&&!startBusy){$('start').disabled=false;if($('message').textContent==='El propietario ha activado el modo privado.')$('message').textContent='Inicia el directo para ver la Shield.'}
   if(!$('accountPanel').hidden)refreshViewers().catch(e=>message(e.message));
  }catch(e){if(!document.hidden)message(e.message)}finally{heartbeatBusy=false}
 }

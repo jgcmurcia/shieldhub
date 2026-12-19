@@ -26,9 +26,9 @@ def terminate(p):
         try: p.wait(timeout=4)
         except sp.TimeoutExpired: p.kill(); p.wait()
 
-def scrcpy_command(device, profile, fifo, audio=True):
+def scrcpy_command(device, profile, fifo, audio=True, duplicate=False):
     size,fps,bitrate=PROFILES[profile]
-    return ['/opt/scrcpy/scrcpy','-s',device,'--video-codec=h264',('--audio-codec=aac' if audio else '--no-audio'),'--max-size='+str(size),'--max-fps='+str(fps),'--video-bit-rate='+bitrate,'--video-codec-options=i-frame-interval=1','--no-playback','--no-window','--no-control','--record-format=mkv','--record='+str(fifo)]
+    return ['/opt/scrcpy/scrcpy','-s',device,'--video-codec=h264',('--audio-codec=aac' if audio else '--no-audio'),*(['--audio-source=playback','--audio-dup'] if audio and duplicate else []),'--max-size='+str(size),'--max-fps='+str(fps),'--video-bit-rate='+bitrate,'--video-codec-options=i-frame-interval=1','--no-playback','--no-window','--no-control','--record-format=mkv','--record='+str(fifo)]
 
 def ffmpeg_command(fifo, folder, audio=True):
     return ['ffmpeg','-nostdin','-hide_banner','-loglevel','warning','-probesize','1000000','-analyzeduration','1000000','-protocol_whitelist','file,pipe','-f','matroska','-i',str(fifo),'-map','0:v:0',*(['-map','0:a:0?'] if audio else ['-an']),'-c','copy','-f','hls','-hls_time','2','-hls_list_size','5','-hls_delete_threshold','2','-hls_flags','delete_segments+omit_endlist+temp_file','-hls_segment_filename',str(folder/'seg%09d.ts'),str(folder/'live.m3u8')]
@@ -79,7 +79,7 @@ class Hub:
                 if config!=last_config: fallback=False; failures=0; last_config=config
                 audio=mode!='off' and not fallback
                 self.audio_actual='aac' if audio else 'off'
-                self.state='starting'; self.error='Modo automático: AAC no inició HLS; usando solo vídeo.' if fallback else ''
+                self.state='starting'; self.error='No se pudo iniciar AAC. Se transmite solo vídeo.' if fallback else ''
                 generation=secrets.token_hex(8)
             if not self.capture_lock.acquire(blocking=False):
                 self.stop.wait(.5); continue
@@ -88,19 +88,19 @@ class Hub:
                     retry=8; raise RuntimeError('ADB no autorizado o Shield desconectada')
                 folder=ROOT/generation; folder.mkdir(mode=0o700); fifo=folder/'stream.mkv'; os.mkfifo(fifo,0o600)
                 with self.lock: self.generation=generation; self.generation_config=config
-                b=sp.Popen(ffmpeg_command(fifo,folder,audio)); a=sp.Popen(scrcpy_command(self.device,profile,fifo,audio))
+                b=sp.Popen(ffmpeg_command(fifo,folder,audio)); a=sp.Popen(scrcpy_command(self.device,profile,fifo,audio,duplicate=mode=='dup'))
                 print(f'Capture: start profile={profile} audio={self.audio_actual}',flush=True)
                 started=time.monotonic(); last_progress=started; previous=None
                 while not self.stop.wait(.5) and self.active() and (self.profile,self.audio_mode)==config:
                     if a.poll() is not None or b.poll() is not None:
-                        if previous is None and audio and mode=='auto': fallback=True
+                        if previous is None and audio and mode in ('auto','dup'): fallback=True
                         raise RuntimeError(f'Captura interrumpida (scrcpy={a.poll()}, ffmpeg={b.poll()}); consulta docker logs')
                     playlist=folder/'live.m3u8'
                     try: current=playlist.stat().st_mtime_ns
                     except FileNotFoundError: current=None
                     if current!=previous:
                         previous=current; last_progress=time.monotonic(); failures=0
-                    if previous is None and audio and mode=='auto' and time.monotonic()-started>18:
+                    if previous is None and audio and mode in ('auto','dup') and time.monotonic()-started>18:
                         fallback=True
                         raise RuntimeError('AAC no generó segmentos en 18 s; reintentando solo vídeo')
                     if time.monotonic()-last_progress>60:

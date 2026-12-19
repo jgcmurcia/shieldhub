@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 import accounts
+import audio_routes
 import app
 import direct
 
@@ -31,6 +32,8 @@ class MultiHub(app.Hub):
     def __init__(self,device,origin,store):
         super().__init__(device,origin,secrets.token_hex(32))
         self.store=store
+        self.audio_mode='off'
+        self.android_audio=audio_routes.AndroidAudio()
         self.arbiter=threading.RLock()
         self.kdf=threading.BoundedSemaphore(2)
         self.attempts=collections.deque()
@@ -253,6 +256,7 @@ class MultiHandler(app.Handler):
         if path=='/':
             return self.static_file('index.html' if user else 'login.html','text/html; charset=utf-8')
         if not user:return self.error(401,'Inicia sesión')
+        if path=='/audio.js':return self.static_file('audio.js','application/javascript')
         if path=='/account.js':return self.static_file('account.js','application/javascript')
         if path=='/api/me':
             with self.hub.arbiter:
@@ -366,6 +370,13 @@ class MultiHandler(app.Handler):
             except sqlite3.Error:return self.error(503,'Operación no disponible')
             finally:self.hub.kdf.release()
         if not self.actor():return self.error(401,'Inicia sesión')
+        if self.path=='/api/audio/capabilities':
+            user=self.actor()
+            if not self.hub.visible(user) or 'audio' not in user['permissions']:return self.error(403,'Sin permiso')
+            sdk=self.hub.android_audio.probe(self.hub)
+            user=self.actor()
+            if not self.hub.visible(user) or 'audio' not in user['permissions']:return self.error(403,'Sin permiso')
+            return self.json(200,{'sdk':sdk,'duplicate':sdk is not None and sdk>=33})
         capture=None
         user=None
         try:
@@ -448,11 +459,17 @@ class MultiHandler(app.Handler):
                         return self.json(200 if result.returncode==0 else 503,{'ok':result.returncode==0})
                     finally:self.hub.control.release()
                 if self.path=='/api/direct':
-                    profile=b.get('profile'); mode=b.get('audio')
-                    if not isinstance(profile,str) or profile not in app.PROFILES or not isinstance(mode,str) or mode not in app.AUDIO_MODES:return self.reply(400)
+                    profile=b.get('profile'); mode=b.get('audio','off')
+                    if not isinstance(profile,str) or profile not in app.PROFILES or not isinstance(mode,str) or mode not in audio_routes.MODES:return self.reply(400)
                     if not self.hub.visible(user) or (mode!='off' and 'audio' not in perms):raise PermissionError()
                     self.direct_token=token
                     with self.hub.lock:
+                        if self.hub.shared:
+                            if mode!='off' and audio_routes.route(mode)!=audio_routes.route(self.hub.shared.mode):
+                                return self.error(409,'Hay otro destino de audio activo. Actualiza el directo.')
+                        else:
+                            error=audio_routes.start_error(mode,b.get('web_confirmed'),self.hub.android_audio.current())
+                            if error:return self.error(409,error)
                         capture=self.hub.join_direct(profile,mode,self.hub.can_control(token,'quality'),token)
                         if not capture:return self.error(409,'Captura ocupada, cerrándose o límite de espectadores. Usa el motor activo.')
                         self.hub.audit_start(capture[2],user,'direct')
@@ -486,7 +503,7 @@ class MultiHandler(app.Handler):
 
     def hls(self,b,user):
         client=b.get('client');profile=b.get('profile');mode=b.get('audio'); start=b.get('start',False)
-        if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{32}',client) or (profile is not None and (not isinstance(profile,str) or profile not in app.PROFILES)) or (mode is not None and (not isinstance(mode,str) or mode not in app.AUDIO_MODES)):return self.reply(400)
+        if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{32}',client) or (profile is not None and (not isinstance(profile,str) or profile not in app.PROFILES)) or (mode is not None and (not isinstance(mode,str) or mode not in audio_routes.MODES)):return self.reply(400)
         if type(start) is not bool:return self.reply(400)
         namespaced=hashlib.sha256((self.token_id()+client).encode()).hexdigest()
         with self.hub.lock:
@@ -507,8 +524,8 @@ class MultiHandler(app.Handler):
                 # A new viewer adopts the existing profile, not their local preference.
                 if len(self.hub.leases)>=direct.MAX_VIEWERS:return self.error(409,'Límite de espectadores')
                 if self.hub.audio_mode!='off' and 'audio' not in perms:raise PermissionError()
-                if mode=='off' and self.hub.audio_mode!='off':
-                    return self.error(409,'La captura HLS actual incluye audio. Selecciona su modo de audio para unirte.')
+                if audio_routes.route(mode or 'off')!=audio_routes.route(self.hub.audio_mode):
+                    return self.error(409,'Selecciona el mismo destino de audio que la captura HLS activa.')
                 profile=self.hub.profile;mode=self.hub.audio_mode
             else:
                 profile=profile or self.hub.profile
@@ -517,6 +534,9 @@ class MultiHandler(app.Handler):
             change=(profile!=self.hub.profile or mode!=self.hub.audio_mode)
             if (not busy and profile!='1080-60' or existing and change) and not self.hub.can_control(self.token(),'quality'):
                 raise PermissionError()
+            if not busy or (existing and mode!=self.hub.audio_mode):
+                error=audio_routes.start_error(mode,b.get('web_confirmed'),self.hub.android_audio.current())
+                if error:return self.error(409,error)
             if not self.hub.lease(namespaced,profile,mode):
                 return self.error(409,'La configuración se mantiene mientras otros espectadores están conectados.')
             self.hub.hls_clients[namespaced]=self.token()

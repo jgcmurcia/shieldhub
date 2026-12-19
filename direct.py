@@ -40,13 +40,14 @@ def read_packet(sock,stop,video):
     else: kind=AUDIO_CONFIG if flags&CONFIG else AUDIO_DATA
     return kind, flags&PTS, data
 
-def server_args(device,scid,profile,audio):
+def server_args(device,scid,profile,audio,duplicate=False):
     size,fps,bitrate=profile
     return ['adb','-s',device,'shell','CLASSPATH=/data/local/tmp/shieldhub-scrcpy.jar',
             'app_process','/','com.genymobile.scrcpy.Server','4.1',
             'scid='+scid,'tunnel_forward=true','control=false',
             'send_device_meta=false','send_dummy_byte=true','send_stream_meta=true',
             'send_frame_meta=true','video_codec=h264','audio='+str(audio).lower(),
+            *(['audio_source=playback','audio_dup=true'] if audio and duplicate else []),
             'audio_codec=aac','max_size='+str(size),'max_fps='+str(fps),
             'video_bit_rate='+str(int(bitrate[:-1])*1000000),
             'video_codec_options=i-frame-interval=1','log_level=info']
@@ -89,7 +90,7 @@ class DirectCapture:
         if r.returncode or not port.isdigit() or not 1<=int(port)<=65535: raise RuntimeError('No se pudo crear túnel ADB local')
         self.port=int(port)
         audio=self.mode!='off'
-        self.proc=sp.Popen(server_args(d,self.scid,self.profile,audio),stdin=sp.DEVNULL)
+        self.proc=sp.Popen(server_args(d,self.scid,self.profile,audio,duplicate=self.mode=='dup'),stdin=sp.DEVNULL)
         video=self.connect(True)
         sound=self.connect(False) if audio else None
         for sock,is_video in ((video,True),(sound,False)):
@@ -101,6 +102,7 @@ class DirectCapture:
             codec=read_exact(sock,4,self.stop)
             if not video and codec in (b'\0\0\0\0',b'\0\0\0\1'):
                 if self.mode=='aac': self.put(ERROR,0,b'Android 11 no permite iniciar el audio. Despierta y desbloquea la Shield.')
+                elif self.mode=='dup': self.put(NOTICE,0,b'No se pudo duplicar el audio. La web sigue solo con video.')
                 else: self.put(NOTICE,0,b'Audio no disponible; solo video. Despierta la Shield y vuelve a iniciar.')
                 return
             if codec!=(b'h264' if video else b'\0aac'): raise ValueError('Codec inesperado')

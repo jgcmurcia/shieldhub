@@ -42,8 +42,8 @@ jobs:
           nft --version
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
-      - name: JavaScript syntax
-        run: node --check web/app.js && node --check web/direct.js && node --check web/sw.js && node --check web/login.js && node --check web/account.js
+      - name: JavaScript syntax and audio controls
+        run: node --check web/app.js && node --check web/direct.js && node --check web/sw.js && node --check web/login.js && node --check web/account.js && node --check web/audio.js && node --test tests/audio.test.js
       - name: Build Docker image
         run: |
           version="$(cat VERSION)"
@@ -78,6 +78,8 @@ jobs:
           curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/hls.min.js -o "$tls/hls.js"
           test -s "$tls/hls.js"
           node --check "$tls/hls.js"
+          curl --cacert "$tls/server.crt" -fsS -b "$tls/cookies" https://127.0.0.1:18097/audio.js -o "$tls/audio.js"
+          cmp web/audio.js "$tls/audio.js"
       - name: Verify read-only ADB key
         run: bash deploy/test-adb-key.sh
       - name: Verify candidate container remux

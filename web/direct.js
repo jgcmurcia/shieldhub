@@ -11,8 +11,7 @@ class ShieldDirect {
   startAudio(mode){
     if(mode==='off')return;
     if(typeof AudioDecoder!=='function'||typeof AudioContext!=='function'){
-      if(mode==='aac')throw Error('Brave no ofrece decodificación AAC por WebCodecs en este dispositivo.');
-      this.notice('Audio directo no disponible en este navegador.');return;
+      throw Error('Este navegador no admite audio directo. Elige HLS o Solo TV.');
     }
     this.audioContext=new AudioContext({latencyHint:'interactive'});
     this.audioContext.resume().catch(()=>this.notice('El navegador ha bloqueado el audio.'));
@@ -79,11 +78,11 @@ class ShieldDirect {
     if(kind===6){this.audioStatus('Solo vídeo');this.notice(new TextDecoder().decode(data));return}
     if(kind===9)throw Error(new TextDecoder().decode(data));
   }
-  async run(profile,audio,joined){
+  async run(profile,choice,joined){
     try{
-      const r=await fetch('/api/direct',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Shield-Control':'1'},body:JSON.stringify({profile,audio}),signal:this.abort.signal});
+      const r=await fetch('/api/direct',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Shield-Control':'1'},body:JSON.stringify({profile,...choice}),signal:this.abort.signal});
       if(!r.ok){let msg='Error '+r.status;try{msg=(await r.json()).error||msg}catch{}throw Error(msg)}
-      if(joined)joined(r.headers.get('X-Shield-Profile')||profile,r.headers.get('X-Shield-Audio')||audio);
+      if(joined)joined(r.headers.get('X-Shield-Profile')||profile,r.headers.get('X-Shield-Audio')||choice.audio);
       const reader=r.body.getReader();let header=new Uint8Array(13), hp=0, payload=null, pp=0, kind=0, ts=0;
       try{
         while(!this.closed){

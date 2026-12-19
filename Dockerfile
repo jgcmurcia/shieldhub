@@ -8,7 +8,7 @@ FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d150
 COPY deploy/install-apt.sh /tmp/shieldhub-install-apt.sh
 RUN sh /tmp/shieldhub-install-apt.sh adb python3 ffmpeg libudev1 libcap2 && rm /tmp/shieldhub-install-apt.sh && useradd -u 10001 -m shield
 COPY --from=fetch /opt/scrcpy /opt/scrcpy
-COPY app.py direct.py accounts.py multi.py /app/
+COPY app.py direct.py accounts.py multi.py audio_routes.py /app/
 COPY web /app/web
 COPY --from=fetch /opt/hls/hls.min.js /app/web/hls.min.js
 COPY vendor/hls.js-LICENSE /app/hls.js-LICENSE

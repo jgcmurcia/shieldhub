@@ -1,4 +1,4 @@
-# 0.4.0-beta.1 — autenticación de doble factor
+# 0.4.0-beta.2 — destino del audio
 
 **Experimental, solo LAN.** Actualizar desde alpha.2/alpha.3/alpha.4/alpha.5 conserva cuentas, sesiones y montajes; SQLite crea las tablas de privacidad, historial y doble factor que falten, sin borrar datos. Mantén TLS, ADB, contraseña y nftables. En una instalación nueva prepara el estado privado:
 
@@ -7,6 +7,26 @@ sudo install -d -m 0700 -o 10001 -g 10001 /srv/docker/shieldhub-live/accounts
 ```
 
 Usa el montaje de compose.yaml y selecciona la etiqueta GHCR solo después de CI verde. En el primer arranque se crea el propietario `shield` a partir del fichero de contraseña existente; después se usa SQLite. HTTP Basic no está disponible. Conserva una copia privada del directorio accounts con el servicio detenido.
+
+## Beta.2 — Destino del audio
+
+La primera persona que inicia una captura elige dónde se escucha. La opción inicial es **Solo TV** aunque la sesión anterior utilizara audio web. La selección se aplica a Directo y HLS. No hace falta cambiar puertos, volúmenes o permisos para actualizar desde beta.1.
+
+| Opción | TV | Navegador | Disponibilidad |
+| --- | --- | --- | --- |
+| Solo TV | Mantiene el sonido | Solo vídeo | Todas las versiones |
+| Solo web | Se silencia mientras se captura | AAC si la aplicación y el navegador lo admiten | Android 11 o superior, con confirmación al iniciar la captura |
+| TV + web | Mantiene el sonido | Intenta duplicar el audio de las aplicaciones compatibles | Android 13 o superior detectado, opción experimental |
+
+La versión se lee por ADB en el dispositivo configurado. Si la consulta falla se oculta la duplicación y se vuelve a intentar. En Android 11 la Shield debe estar despierta y desbloqueada para capturar audio. [scrcpy 4.1](https://github.com/Genymobile/scrcpy/blob/v4.1/doc/audio.md#duplication) permite que las aplicaciones excluyan su audio de la duplicación. Si falla, Shield Hub nunca reintenta en Solo web por su cuenta.
+
+**Si la TV se ha quedado muda**, detén las reproducciones web de todos los espectadores y vuelve a iniciar con Solo TV. Silenciar una pestaña conserva la captura. Si se ha cerrado una pestaña HLS sin detenerla, su permiso de reproducción puede tardar hasta 25 segundos en caducar.
+
+Para unirse a un directo con sonido, elige Escuchar aquí o TV + web según la sesión. En Directo también puedes entrar con Sin audio aquí. HLS comparte los mismos segmentos entre espectadores y exige el mismo destino y el permiso de audio cuando corresponda. Ningún espectador nuevo puede cambiar el destino de una captura ya iniciada.
+
+### Investigación independiente para Android 11
+
+Una posible prueba futura consistiría en usar [AudioPlaybackCapture con MediaProjection](https://developer.android.com/media/platform/av-capture) desde una aplicación Android con permiso de grabación y consentimiento en pantalla. Sería necesario comprobar la compatibilidad con el firmware de la Shield, las restricciones de la aplicación de origen, la sincronización con el vídeo y el cierre al revocar el permiso. Esta beta no instala ninguna aplicación en Android ni promete sonido simultáneo en Android 11.
 
 ## Beta.1 — Doble factor
 
@@ -46,6 +66,6 @@ El directo filtra AAC en el servidor por permiso y modo de la conexión; HLS sol
 4. Activar modo privado: todas las reproducciones web se detienen, el propietario puede reiniciar, los demás no ven ni controlan. Desactivarlo, comprobar que deben iniciar de nuevo. Repetir con HLS.
 5. Reiniciar el contenedor en modo privado y comprobar que el modo sigue activo. Desactivarlo al acabar.
 6. Abrir el historial como propietario y como invitado: comprobar las acciones y los filtros, confirmar que el invitado no ve acciones ajenas y que los inicios/fin de vídeo no se duplican al renovar HLS. Reiniciar y comprobar persistencia.
-7. Verificar los dos motores, iPhone/Safari, consumo y latencia. No se ha medido el rendimiento físico multiusuario y el audio simultáneo TV/web continúa pendiente.
+7. Verificar los dos motores, iPhone/Safari, consumo y latencia. Comprobar el audio simultáneo en hardware con Android 13 o superior y una aplicación que permita la captura.
 
 Rollback a alpha.3: conserva los mismos datos, pero **alpha.3 desconoce el modo privado y la cesión**. No confíes en la privacidad al bajar de versión; detén/restringe el acceso si la necesitas. La serie 0.3 usa Basic auth.
