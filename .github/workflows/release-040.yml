@@ -1,0 +1,45 @@
+name: Publish Shield Hub 0.4.0
+on:
+  push:
+    branches: ['release/0.4.0']
+    paths: ['.github/workflows/release-040.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'jgcmurcia/shieldhub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish the tested revision as a stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: jgcmurcia/shieldhub
+          REVISION: e01a09d622eb82a0ccb71be79f58538dff78b873
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/jgcmurcia/shieldhub/actions/runs/50548838201 --jq '.head_sha + ":" + .conclusion')" = "$REVISION:success"
+          cat > notes.md <<'NOTES'
+          ### Shield Hub 0.4.0
+          - Local accounts, role-based permissions, revocable sessions, optional TOTP and recovery codes.
+          - Up to eight viewers on a shared Direct or HLS capture. Temporary remote delegation, private mode and activity history.
+          - Audio stays on the TV by default. Web-only forwarding requires confirmation. Experimental TV + web duplication requires Android 13 or later and app support.
+          
+          ### Docker · linux/amd64
+          ```yaml
+          image: ghcr.io/jgcmurcia/shieldhub:0.4.0
+          ```
+          Published digest `sha256:6cef05ccc623a631de8d0b37386bf570e6cec8d6c49733fd1afa2dd5362b9470`
+          
+          ### Upgrade
+          The beta.2 playback engine and account schema are unchanged. Back up the private accounts directory with the service stopped and keep the existing mounts, ADB keys, TLS and firewall. From 0.3, add a writable private `/state` directory owned by UID/GID 10001, mode 0700. Older versions without TOTP cannot enforce the second factor.
+          
+          ### Actualización desde beta.2
+          Guarda una copia privada de las cuentas con el servicio detenido. Conserva los volúmenes, las claves ADB, TLS y el firewall. En un stack que ya descarga de GHCR, cambia la etiqueta de la imagen a 0.4.0.
+          
+          [CI and image publication](https://github.com/jgcmurcia/shieldhub/actions/runs/50548838201) passed 60 Python tests and 4 JavaScript tests. Physical verification of this exact build in Brave and on Shield hardware remains pending. Private LAN use only.
+          
+          [Guía de instalación](https://github.com/jgcmurcia/shieldhub/blob/v0.4.0/deploy/INSTALL.md) · [Guía de uso](https://github.com/jgcmurcia/shieldhub/blob/v0.4.0/docs/PREVIEW.md)
+          NOTES
+          gh release create v0.4.0 --target "$REVISION" --latest --title 'Shield Hub v0.4.0 · Shared viewing, local accounts and audio routing' --notes-file notes.md
